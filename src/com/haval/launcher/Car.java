@@ -71,6 +71,7 @@ public final class Car {
     private final IslandOverlay overlay;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    final ClusterLamps clusterLamps = new ClusterLamps(main);
     private final List<EventListener> eventListeners = new CopyOnWriteArrayList<EventListener>();
     private final ArrayDeque<Event> pending = new ArrayDeque<Event>();
 

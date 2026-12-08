@@ -132,6 +132,7 @@ public final class DiagnosticsActivity extends Activity {
         Map<String, String> values = adapter.read(ids);
         StringBuilder builder = new StringBuilder();
         builder.append(adapter.isBinderAlive() ? "binder: alive\n" : "binder: NOT found\n");
+        builder.append("Стопы приборки: ").append(Car.get(this).clusterLamps.status()).append("\n\n");
         for (String id : ids) {
             String value = values.get(id);
             builder.append(id).append("\n  = ")

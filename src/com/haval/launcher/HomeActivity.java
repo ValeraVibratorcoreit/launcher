@@ -96,6 +96,7 @@ public final class HomeActivity extends Activity
     private FrameLayout frame;
     private BoardLayout board;
     private IslandView island;
+    private final Runnable clusterLightChange = () -> applyLightState(car.car.state());
     private View dockView;
     private LinearLayout editorBar;
     private LinearLayout hiddenChips;
@@ -359,6 +360,7 @@ public final class HomeActivity extends Activity
         // Each subsystem attaches independently: a bug in one must never take
         // the whole home screen down with it.
         startSafely("car", () -> car.car.addListener(this));
+        startSafely("cluster lamps", () -> car.clusterLamps.addListener(clusterLightChange));
         startSafely("radio", () -> car.radio.addListener(this));
         startSafely("seats", () -> car.seats.addListener(this));
         startSafely("media", () -> car.media.addListener(this));
@@ -398,6 +400,7 @@ public final class HomeActivity extends Activity
         }
         clock.removeCallbacks(clockTick);
         startSafely("car.stop", () -> car.car.removeListener(this));
+        car.clusterLamps.removeListener(clusterLightChange);
         startSafely("radio.stop", () -> car.radio.removeListener(this));
         startSafely("seats.stop", () -> car.seats.removeListener(this));
         startSafely("media.stop", () -> car.media.removeListener(this));
@@ -1989,8 +1992,11 @@ public final class HomeActivity extends Activity
      * visual only (CarPanelView); there is no text caption outside the car.
      */
     private void applyLightState(CarState state) {
-        boolean lowBeam = state.lowBeamKnown ? state.lowBeamLightOn : CarVisualDebug.lowBeam(this);
-        boolean highBeam = state.highBeamKnown ? state.highBeamLightOn : CarVisualDebug.highBeam(this);
+        ClusterLampProtocol.Snapshot lamps = car.clusterLamps.snapshot();
+        boolean lowBeam = lamps != null ? lamps.lowBeam
+                : state.lowBeamKnown ? state.lowBeamLightOn : CarVisualDebug.lowBeam(this);
+        boolean highBeam = lamps != null ? lamps.highBeam
+                : state.highBeamKnown ? state.highBeamLightOn : CarVisualDebug.highBeam(this);
         boolean leftTurn = state.leftTurnKnown ? state.leftTurnLightOn : CarVisualDebug.leftTurn(this);
         boolean rightTurn = state.rightTurnKnown ? state.rightTurnLightOn : CarVisualDebug.rightTurn(this);
         boolean hazard = state.hazardKnown ? state.hazardLightsOn : CarVisualDebug.hazard(this);
@@ -1998,7 +2004,8 @@ public final class HomeActivity extends Activity
             return;
         }
         // Lamps are painted on the CAR card's car, next to the tyre pressures.
-        carPanel.setLights(lowBeam, highBeam, leftTurn, rightTurn, hazard);
+        carPanel.setLights(lowBeam, highBeam, leftTurn, rightTurn, hazard,
+                lamps != null && lamps.brake);
         // Phone-only lock preview: never overrides a topic the car reported.
         carPanel.setDoorDebug(
                 !state.doorStatusKnown && CarVisualDebug.doorsOpen(this),

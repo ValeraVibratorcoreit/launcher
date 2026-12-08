@@ -1,5 +1,6 @@
 package com.haval.launcher;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -20,8 +21,8 @@ import android.view.View;
  * own copy): low beam throws warm cones ahead, high beam throws longer/wider/
  * brighter cooler cones, and indicators / hazard blink the corner lamps in
  * phase. States come from {@link CarState}, folded with {@link CarVisualDebug}
- * by the activity. The brake pedal and its stop lamps were removed by user
- * decision.</p>
+ * by the activity. The rear lamps show position lights with the headlights
+ * and brighten when the factory cluster reports its brake lamp flag.</p>
  *
  * Reads a shared {@link CarState}; the owning activity calls {@link #refresh()}
  * on each update, which drives the open/close animation. All geometry scales to
@@ -42,7 +43,8 @@ public final class CarPanelView extends View {
     private static final int AMBER = Color.parseColor("#ff9a4d");
     private static final int WARN = Color.parseColor("#ff5a5a");
     private static final int HEADLIGHT = Color.parseColor("#fff2cf");
-    private static final int TAILLIGHT = Color.parseColor("#ff5a5a");
+    private static final int TAILLIGHT = Color.parseColor("#ac2637");
+    private static final int STOPLIGHT = Color.parseColor("#ff545c");
     private static final int HIGH_BEAM = Color.parseColor("#e8f4ff");
     private static final int TURN = Color.parseColor("#ffb340");
     private static final long BLINK_PERIOD_MS = 760L;
@@ -62,6 +64,9 @@ public final class CarPanelView extends View {
     private boolean leftTurnOn;
     private boolean rightTurnOn;
     private boolean hazardOn;
+    private boolean brakeOn;
+    private float brakeBrightness;
+    private ValueAnimator brakeAnimator;
     private boolean blinking;
     /** Shared blink phase anchor, set once per on-period so updates never restart it. */
     private long blinkAnchorMs = -1L;
@@ -156,7 +161,11 @@ public final class CarPanelView extends View {
      * The activity already resolved "reported topic vs debug override".
      */
     public void setLights(boolean lowBeamOn, boolean highBeamOn,
-                          boolean leftTurnOn, boolean rightTurnOn, boolean hazardOn) {
+                          boolean leftTurnOn, boolean rightTurnOn, boolean hazardOn,
+                          boolean brakeOn) {
+        if (this.brakeOn != brakeOn) {
+            animateBrake(brakeOn);
+        }
         if (this.lowBeamOn == lowBeamOn
                 && this.highBeamOn == highBeamOn
                 && this.leftTurnOn == leftTurnOn
@@ -248,6 +257,11 @@ public final class CarPanelView extends View {
         animating = false;
         blinking = false;
         blinkAnchorMs = -1L;
+        if (brakeAnimator != null) {
+            brakeAnimator.cancel();
+            brakeAnimator = null;
+            brakeBrightness = brakeOn ? 1f : 0f;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -373,6 +387,21 @@ public final class CarPanelView extends View {
 
     }
 
+    private void animateBrake(boolean on) {
+        brakeOn = on;
+        if (brakeAnimator != null) {
+            brakeAnimator.cancel();
+        }
+        float target = on ? 1f : 0f;
+        brakeAnimator = ValueAnimator.ofFloat(brakeBrightness, target);
+        brakeAnimator.setDuration(on ? 110L : 160L);
+        brakeAnimator.addUpdateListener(animation -> {
+            brakeBrightness = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        brakeAnimator.start();
+    }
+
     /** Head/tail lamps and blinking indicator corners. */
     private void drawLamps(Canvas canvas, float u, float left, float right,
                            float top, float bottom) {
@@ -387,8 +416,19 @@ public final class CarPanelView extends View {
         canvas.drawPath(path, fill);
 
         float tailTop = bottom - u * 1.3f;
-        int tailColor = blend(BODY_EDGE, TAILLIGHT, 0.55f);
-        fill.setColor(tailColor);
+        float leftTail = left + u * 1.2f;
+        float rightTail = right - u * 2.6f;
+        if (brakeBrightness > 0f) {
+            fill.setColor(Color.argb(Math.round(75 * brakeBrightness), 255, 54, 68));
+            float glow = u * 0.35f * brakeBrightness;
+            float radius = u * 0.6f;
+            canvas.drawRoundRect(leftTail - glow, tailTop - glow, leftTail + u * 1.4f + glow,
+                    tailTop + lampH + glow, radius, radius, fill);
+            canvas.drawRoundRect(rightTail - glow, tailTop - glow, rightTail + u * 1.4f + glow,
+                    tailTop + lampH + glow, radius, radius, fill);
+        }
+        int tailColor = lowBeamOn || highBeamOn ? TAILLIGHT : blend(BODY_EDGE, TAILLIGHT, 0.25f);
+        fill.setColor(blend(tailColor, STOPLIGHT, brakeBrightness));
         roundRect(left + u * 1.2f, tailTop, left + u * 2.6f, tailTop + lampH, u * 0.3f);
         canvas.drawPath(path, fill);
         roundRect(right - u * 2.6f, tailTop, right - u * 1.2f, tailTop + lampH, u * 0.3f);
