@@ -37,6 +37,7 @@ public final class SettingsActivity extends Activity {
     private GwmAdapter adapter;
     private LinearLayout container;
     private TextView updateStatus;
+    private TextView updateRepository;
     private TextView updateCheck;
     private TextView updateInstall;
     private boolean waitingForInstallPermission;
@@ -101,6 +102,9 @@ public final class SettingsActivity extends Activity {
         LinearLayout card = card();
         card.addView(Ui.label(this, 22, palette.ink, true, "Обновления"));
         card.addView(Ui.label(this, 15, palette.muted, false, "Версия " + updates.version()));
+        updateRepository = rowButton("", palette.ink);
+        updateRepository.setOnClickListener(v -> editUpdateRepository());
+        card.addView(updateRepository);
         updateStatus = Ui.label(this, 15, palette.ink, false, "");
         card.addView(updateStatus);
         updateCheck = rowButton("Проверить обновления", palette.ink);
@@ -116,8 +120,38 @@ public final class SettingsActivity extends Activity {
     private void renderUpdate() {
         Updates updates = Car.get(this).updates;
         updateStatus.setText(updates.status());
-        updateCheck.setEnabled(!updates.busy());
+        String repository = updates.repository();
+        updateRepository.setText(repository.isEmpty() ? "Указать репозиторий GitHub"
+                : "GitHub · " + repository);
+        updateRepository.setEnabled(!updates.busy());
+        updateCheck.setEnabled(!repository.isEmpty() && !updates.busy());
         updateInstall.setVisibility(updates.canInstall() ? View.VISIBLE : View.GONE);
+    }
+
+    private void editUpdateRepository() {
+        Updates updates = Car.get(this).updates;
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://github.com/владелец/репозиторий");
+        input.setText(updates.repository());
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Публичный репозиторий GitHub")
+                .setView(input)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (updates.busy()) {
+                input.setError("Дождись завершения текущей операции");
+            } else if (!updates.setRepository(input.getText().toString())) {
+                input.setError("Введи ссылку GitHub или имя в формате owner/repo");
+            } else {
+                dialog.dismiss();
+            }
+        });
     }
 
     private void installUpdate() {

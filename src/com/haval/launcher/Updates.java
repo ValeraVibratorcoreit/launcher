@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -30,7 +31,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
 final class Updates {
-    private static final String BASE = "http://82.23.248.229/launcher";
+    private static final String API = "https://api.github.com/repos/";
+    private static final String REPOSITORY_KEY = "github_repository";
+    private static final String APK_ASSET = "launcher.apk";
+    private static final String METADATA_ASSET = "latest.json";
     private static final long MAX_APK = 100L * 1024 * 1024;
     private static final long CHECK_INTERVAL = 6 * 60 * 60 * 1000L;
     static final String INSTALL_RESULT = "com.haval.launcher.UPDATE_RESULT";
@@ -46,7 +50,7 @@ final class Updates {
     private boolean checking;
     private boolean installing;
     private int installSession = -1;
-    private String status = "Проверка ещё не выполнялась";
+    private String status;
     private Intent confirmation;
     private Runnable listener;
 
@@ -60,13 +64,41 @@ final class Updates {
         } catch (PackageManager.NameNotFoundException impossible) {
             throw new IllegalStateException(impossible);
         }
-        main.post(backgroundCheck);
+        status = repository().isEmpty() ? "Укажи публичный репозиторий с релизами"
+                : "Проверка ещё не выполнялась";
+        if (!repository().isEmpty()) {
+            main.post(backgroundCheck);
+        }
     }
 
     String version() { return installed.versionName; }
     String status() { return status; }
     boolean busy() { return checking || installing; }
     boolean canInstall() { return confirmation != null || (available != null && !busy()); }
+
+    String repository() {
+        return prefs.getString(REPOSITORY_KEY, "");
+    }
+
+    boolean setRepository(String input) {
+        String repo = input.trim().replaceFirst("(?i)^https://github\\.com/", "")
+                .replaceFirst("/+$", "").replaceFirst("(?i)\\.git$", "");
+        if (busy() || (!input.trim().isEmpty()
+                && !repo.matches("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}"))
+                || repo.endsWith("/.") || repo.endsWith("/..")) {
+            return false;
+        }
+        main.removeCallbacks(backgroundCheck);
+        prefs.edit().putString(REPOSITORY_KEY, repo).apply();
+        available = null;
+        if (repo.isEmpty()) {
+            status = "Укажи публичный репозиторий с релизами";
+            changed();
+        } else {
+            check(true);
+        }
+        return true;
+    }
 
     void listen(Runnable callback) {
         listener = callback;
@@ -80,6 +112,10 @@ final class Updates {
     }
 
     void check(boolean manual) {
+        String repo = repository();
+        if (repo.isEmpty()) {
+            return;
+        }
         if (checking || installing) {
             if (!manual) {
                 main.postDelayed(backgroundCheck, 60_000L);
@@ -92,26 +128,28 @@ final class Updates {
         changed();
         worker.execute(() -> {
             Release result = null;
-            boolean ok = false;
+            String error = null;
             try {
-                result = fetchRelease();
-                ok = true;
+                result = fetchRelease(repo);
+            } catch (ReleaseException failed) {
+                error = failed.getMessage();
             } catch (Exception failed) {
+                error = "Не удалось проверить релизы GitHub";
                 Log.w("HavalLauncher", "Update check failed", failed);
             }
             final Release found = result;
-            final boolean checked = ok;
+            final String failure = error;
             main.post(() -> {
                 checking = false;
                 available = found;
-                status = !checked ? "Сервер обновлений недоступен"
+                status = failure != null ? failure
                         : found == null ? "Установлена актуальная версия"
                         : "Доступна версия " + found.name;
                 changed();
-                if (checked && found != null) {
+                if (found != null) {
                     announce();
                 }
-                main.postDelayed(backgroundCheck, checked ? CHECK_INTERVAL : 15 * 60 * 1000L);
+                main.postDelayed(backgroundCheck, failure == null ? CHECK_INTERVAL : 15 * 60 * 1000L);
             });
         });
     }
@@ -146,33 +184,72 @@ final class Updates {
         });
     }
 
-    private Release fetchRelease() throws Exception {
-        HttpURLConnection conn = open("/latest.json");
+    private Release fetchRelease(String repo) throws Exception {
+        JSONObject github = readJson(new URL(API + repo + "/releases/latest"),
+                "application/vnd.github+json", 512 * 1024);
+        JSONArray assets = github.getJSONArray("assets");
+        JSONObject apk = null;
+        JSONObject metadata = null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (!"uploaded".equals(asset.optString("state"))) {
+                continue;
+            }
+            String name = asset.optString("name");
+            if (APK_ASSET.equals(name)) {
+                apk = asset;
+            } else if (METADATA_ASSET.equals(name)) {
+                metadata = asset;
+            }
+        }
+        if (apk == null || metadata == null) {
+            throw new ReleaseException("В релизе GitHub нужны launcher.apk и latest.json");
+        }
+        URL apkUrl = releaseAsset(apk, repo, APK_ASSET);
+        URL metadataUrl = releaseAsset(metadata, repo, METADATA_ASSET);
+        JSONObject json = readJson(metadataUrl, "application/octet-stream", 16_384);
+        long version = json.getLong("versionCode");
+        if (version <= installed.getLongVersionCode()) {
+            return null;
+        }
+        String name = json.getString("versionName");
+        String sha256 = json.getString("sha256");
+        long size = json.getLong("size");
+        if (!name.matches("[A-Za-z0-9][A-Za-z0-9 ._+-]{0,39}")
+                || !sha256.matches("[a-f0-9]{64}") || size <= 0 || size > MAX_APK
+                || size != apk.getLong("size")) {
+            throw new ReleaseException("Метаданные релиза GitHub не совпадают с APK");
+        }
+        return new Release(version, name, size, sha256, apkUrl);
+    }
+
+    private static URL releaseAsset(JSONObject asset, String repo, String name) throws Exception {
+        URL url = new URL(asset.getString("browser_download_url"));
+        String prefix = "/" + repo + "/releases/download/";
+        String path = url.getPath();
+        if (!"github.com".equalsIgnoreCase(url.getHost())
+                || !path.regionMatches(true, 0, prefix, 0, prefix.length())
+                || !path.endsWith("/" + name)) {
+            throw new ReleaseException("Некорректная ссылка на файл релиза GitHub");
+        }
+        return url;
+    }
+
+    private static JSONObject readJson(URL url, String accept, int limit) throws Exception {
+        HttpURLConnection conn = open(url, accept);
         try {
             int code = conn.getResponseCode();
-            if (code == 204) {
-                return null;
+            if (code == 404 && "api.github.com".equalsIgnoreCase(url.getHost())) {
+                throw new ReleaseException("GitHub не нашёл публичный репозиторий или готовый релиз");
             }
             if (code != 200) {
-                throw new IllegalStateException("HTTP " + code);
+                throw new ReleaseException("GitHub вернул HTTP " + code);
             }
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             try (InputStream input = conn.getInputStream()) {
-                copy(input, body, 16_384, null);
+                copy(input, body, limit, null);
             }
-            JSONObject json = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
-            long version = json.getLong("versionCode");
-            if (version <= installed.getLongVersionCode()) {
-                return null;
-            }
-            String name = json.getString("versionName");
-            String sha256 = json.getString("sha256");
-            long size = json.getLong("size");
-            if (!name.matches("[A-Za-z0-9][A-Za-z0-9 ._+-]{0,39}")
-                    || !sha256.matches("[a-f0-9]{64}") || size <= 0 || size > MAX_APK) {
-                throw new IllegalArgumentException("Invalid release metadata");
-            }
-            return new Release(version, name, size, sha256);
+            return new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
         } finally {
             conn.disconnect();
         }
@@ -237,7 +314,7 @@ final class Updates {
     }
 
     private void download(Release release, File file) throws Exception {
-        HttpURLConnection conn = open("/apk/" + release.sha256 + ".apk");
+        HttpURLConnection conn = open(release.apkUrl, "application/octet-stream");
         try {
             if (conn.getResponseCode() != 200) {
                 throw new IllegalStateException("APK недоступен");
@@ -297,12 +374,43 @@ final class Updates {
         }
     }
 
-    private static HttpURLConnection open(String path) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(BASE + path).openConnection();
-        conn.setConnectTimeout(8_000);
-        conn.setReadTimeout(15_000);
-        conn.setInstanceFollowRedirects(false);
-        return conn;
+    private static HttpURLConnection open(URL url, String accept) throws Exception {
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            String host = url.getHost();
+            if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null
+                    || (url.getPort() != -1 && url.getPort() != 443)
+                    || !("github.com".equalsIgnoreCase(host) || "api.github.com".equalsIgnoreCase(host)
+                         || "release-assets.githubusercontent.com".equalsIgnoreCase(host)
+                         || "objects.githubusercontent.com".equalsIgnoreCase(host))) {
+                throw new ReleaseException("Недопустимый адрес загрузки GitHub");
+            }
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(8_000);
+            conn.setReadTimeout(15_000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Accept", accept);
+            if ("api.github.com".equalsIgnoreCase(host)) {
+                conn.setRequestProperty("User-Agent", "Haval-Launcher");
+            }
+            boolean keepOpen = false;
+            try {
+                int code = conn.getResponseCode();
+                if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+                    keepOpen = true;
+                    return conn;
+                }
+                String location = conn.getHeaderField("Location");
+                if (location == null || location.isEmpty()) {
+                    throw new ReleaseException("GitHub не передал адрес перенаправления");
+                }
+                url = new URL(url, location);
+            } finally {
+                if (!keepOpen) {
+                    conn.disconnect();
+                }
+            }
+        }
+        throw new ReleaseException("Слишком много перенаправлений GitHub");
     }
 
     private static long copy(InputStream input, OutputStream output, long limit,
@@ -322,17 +430,25 @@ final class Updates {
         return total;
     }
 
+    private static final class ReleaseException extends Exception {
+        ReleaseException(String message) {
+            super(message);
+        }
+    }
+
     private static final class Release {
         final long code;
         final String name;
         final long size;
         final String sha256;
+        final URL apkUrl;
 
-        Release(long code, String name, long size, String sha256) {
+        Release(long code, String name, long size, String sha256, URL apkUrl) {
             this.code = code;
             this.name = name;
             this.size = size;
             this.sha256 = sha256;
+            this.apkUrl = apkUrl;
         }
     }
 }
