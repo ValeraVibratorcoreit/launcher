@@ -56,8 +56,6 @@ public final class CarPanelView extends View {
     private final Path path = new Path();
     private final Path beamPath = new Path();
 
-    private int accent = Color.parseColor("#5ab0ff");
-
     // Exterior lamps (see setLights).
     private boolean lowBeamOn;
     private boolean highBeamOn;
@@ -77,7 +75,6 @@ public final class CarPanelView extends View {
     private boolean animating = false;
     // Phone-only test overrides; real topic values always win (see HomeActivity).
     private boolean debugDoorsOpen;
-    private boolean debugDoorUnlocked;
     private final Runnable animStep = new Runnable() {
         @Override
         public void run() {
@@ -132,7 +129,6 @@ public final class CarPanelView extends View {
 
     /** Tints body, glass and seams from the theme so a light theme gets a light car. */
     public void setPalette(ThemeStore.Palette p) {
-        accent = p.accent;
         if (p.light) {
             BODY = blend(p.card, p.ink, 0.10f);
             BODY_EDGE = blend(p.card, p.ink, 0.35f);
@@ -148,11 +144,6 @@ public final class CarPanelView extends View {
             SEAM = blend(p.line, p.ink, 0.12f);
             WHEEL = blend(p.bg, Color.BLACK, 0.6f);
         }
-        invalidate();
-    }
-
-    public void setAccent(int color) {
-        this.accent = color;
         invalidate();
     }
 
@@ -206,18 +197,12 @@ public final class CarPanelView extends View {
         refresh();
     }
 
-    /**
-     * Phone-only overrides for the lock screenshot: open the four doors and/or
-     * force the unlocked padlock. The activity only passes them when the car
-     * topic did not report a value, so a real car always wins.
-     */
-    public void setDoorDebug(boolean doorsOpen, boolean unlocked) {
-        if (debugDoorsOpen == doorsOpen && debugDoorUnlocked == unlocked) {
-            return;
+    /** Phone-only preview for unreported door positions. */
+    public void setDoorDebug(boolean doorsOpen) {
+        if (debugDoorsOpen != doorsOpen) {
+            debugDoorsOpen = doorsOpen;
+            refresh();
         }
-        debugDoorsOpen = doorsOpen;
-        debugDoorUnlocked = unlocked;
-        refresh();
     }
 
     /** Call when {@link CarState} changes: redraws and (re)starts the open/close animation. */
@@ -359,11 +344,6 @@ public final class CarPanelView extends View {
         drawDoor(canvas, openness[2], left, rearY, doorLen, u, true);    // RL
         drawDoor(canvas, openness[1], right, frontY, doorLen, u, false); // FR
         drawDoor(canvas, openness[3], right, rearY, doorLen, u, false);  // RR
-
-        // Lock badge between the two rows: locked = closed shackle, any open
-        // door (or an explicit "unlocked" report) = open shackle. It lives on
-        // the roof centre, where no belt badge is drawn.
-        drawDoorLock(canvas, u, cx, top + u * 10f);
 
         // --- seat-belt warnings inside the cabin (only unbuckled seats shown) ---
         float cabinL = left + u * 1.9f;
@@ -583,61 +563,6 @@ public final class CarPanelView extends View {
         canvas.restore();
     }
 
-
-    /**
-     * Door-lock badge. Locked (all doors closed, or GWM_DoorLockSts = 0) is a
-     * closed padlock in the accent colour; an open door or GWM_DoorLockSts =
-     * 1/2 paints the shackle open in amber. With no lock topic at all, all
-     * four doors closed is the documented fallback: the car is treated as
-     * locked, which is exactly the state the old UI never showed.
-     */
-    private void drawDoorLock(Canvas canvas, float u, float cx, float cy) {
-        boolean doorsOpen = debugDoorsOpen;
-        for (int i = 0; i < 4; i++) {
-            doorsOpen |= state.doorOpen[i];
-        }
-        boolean locked;
-        if (doorsOpen || debugDoorUnlocked) {
-            locked = false;
-        } else if (state.doorLockKnown) {
-            locked = state.doorLockSts == CarState.DOOR_LOCK_ALL_LOCKED;
-        } else {
-            locked = true;
-        }
-        int color = locked ? accent : AMBER;
-
-        // Dark plate keeps the glyph readable over the panoramic glass.
-        fill.setColor(Color.argb(225, Color.red(PANEL), Color.green(PANEL), Color.blue(PANEL)));
-        canvas.drawCircle(cx, cy, u * 1.55f, fill);
-        stroke.setColor(blend(PANEL, color, 0.55f));
-        stroke.setStrokeWidth(u * 0.12f);
-        canvas.drawCircle(cx, cy, u * 1.55f, stroke);
-
-        float bodyW = u * 1.45f;
-        float bodyH = u * 1.0f;
-        float bodyL = cx - bodyW / 2f;
-        float bodyT = cy + u * 0.12f;
-        float bodyR = cx + bodyW / 2f;
-        float bodyB = bodyT + bodyH;
-        fill.setColor(color);
-        rect.set(bodyL, bodyT, bodyR, bodyB);
-        canvas.drawRoundRect(rect, u * 0.18f, u * 0.18f, fill);
-
-        // Keyhole.
-        fill.setColor(PANEL);
-        canvas.drawCircle(cx, bodyT + bodyH * 0.42f, u * 0.15f, fill);
-
-        // Shackle: full half-circle when locked, ~150° with the right leg up
-        // when unlocked, so the two states differ at a glance.
-        stroke.setColor(color);
-        stroke.setStrokeWidth(u * 0.22f);
-        rect.set(cx - u * 0.5f, cy - u * 0.78f, cx + u * 0.5f, cy + u * 0.28f);
-        if (locked) {
-            canvas.drawArc(rect, 180f, 180f, false, stroke);
-        } else {
-            canvas.drawArc(rect, 180f, 148f, false, stroke);
-        }
-    }
 
     /** Builds a rounded-rect into {@link #path} (reused so draws stay allocation-free). */
     private void roundRect(float l, float t, float r, float b, float radius) {

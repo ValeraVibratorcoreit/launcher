@@ -119,6 +119,9 @@ final class ClusterLamps {
                     && before.lowBeam == next.lowBeam && before.highBeam == next.highBeam) {
             return;
         }
+        if (next != null || before != null) {
+            EventJournal.record("свет приборки", message);
+        }
         main.removeCallbacks(notifyListeners);
         main.post(notifyListeners);
     }

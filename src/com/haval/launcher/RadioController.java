@@ -229,6 +229,16 @@ public final class RadioController implements GwmAdapter.TopicListener {
         if (trimmed.startsWith("[") && trimmed.contains("{")) {
             try {
                 org.json.JSONArray array = new org.json.JSONArray(trimmed);
+                boolean zeroBased = false;
+                if (presets) {
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject item = array.optJSONObject(i);
+                        if (item != null && item.optInt("index", -1) == 0) {
+                            zeroBased = true;
+                            break;
+                        }
+                    }
+                }
                 for (int i = 0; i < array.length(); i++) {
                     JSONObject item = array.optJSONObject(i);
                     if (item == null) {
@@ -236,8 +246,12 @@ public final class RadioController implements GwmAdapter.TopicListener {
                     }
                     int freq = item.optInt("freq", 0);
                     if (freq > 0) {
-                        out.add(new Preset(freq, item.optString("ps", ""),
-                                presets ? item.optInt("index", i + 1) : 0));
+                        int slot = presets
+                                ? item.optInt("index", zeroBased ? i : i + 1) + (zeroBased ? 1 : 0)
+                                : 0;
+                        if (!presets || slot > 0) {
+                            out.add(new Preset(freq, item.optString("ps", ""), slot));
+                        }
                     }
                 }
             } catch (Exception malformed) {

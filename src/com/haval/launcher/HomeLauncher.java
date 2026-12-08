@@ -21,6 +21,27 @@ final class HomeLauncher {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static long lastEventLaunchElapsed;
+    private static HomeActivity resumedHome;
+
+    static void setResumed(HomeActivity home, boolean resumed) {
+        if (resumed) {
+            resumedHome = home;
+        } else if (resumedHome == home) {
+            resumedHome = null;
+        }
+    }
+
+    static void toggleFromWheel(Context context) {
+        HomeActivity home = resumedHome;
+        if (home != null && !home.isFinishing()) {
+            HomeFocusGuard.disarm();
+            if (home.moveTaskToBack(true)) {
+                EventJournal.record("лаунчер", "свёрнут кнопкой руля");
+            }
+        } else {
+            launchNow(context, "кнопка руля");
+        }
+    }
 
     private HomeLauncher() {
     }

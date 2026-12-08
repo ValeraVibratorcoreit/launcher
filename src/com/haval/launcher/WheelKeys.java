@@ -11,11 +11,8 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
     public static final String TOPIC = "sys.other.keyevent_notify";
     private static final String PREFS = "wheel_keys";
     private static final long SYSTEM_GRACE_MS = 700L;
-    private static final long HOME_HOLD_MS = 5000L;
     private static final int PRESS = 0;
     private static final int RELEASE = 1;
-    private static final int LONG_PRESS = 2;
-    private static final int LONG_RELEASE = 3;
     private static final int CANCEL = 4;
     /** Drive-mode selector hold — never treated as a media key. */
     private static final int DRIVE_MODE_BUTTON = 2006;
@@ -27,22 +24,13 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
     private final SharedPreferences prefs;
     private final Car car;
     private final Context app;
-    private final Runnable openHome;
     private volatile LearnListener learner;
     private volatile int lastButton = -1;
-    private boolean homePending;
-    private boolean homeDown;
-    private MediaHub.Track beforeHomeHold;
 
     WheelKeys(Context context, Car car) {
         this.app = context.getApplicationContext();
         this.prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.car = car;
-        openHome = () -> {
-            homePending = false;
-            beforeHomeHold = null;
-            HomeLauncher.launchNow(app, "удержание кнопки руля");
-        };
         car.hub.addTopics(Collections.singletonList(TOPIC));
         car.hub.addListener(this);
     }
@@ -69,28 +57,17 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
     }
 
     public void setHomeButton(int id) {
-        cancelHomeHold();
-        homeDown = false;
         prefs.edit().putInt("home", id).apply();
         WheelKeyService.sync(app, id);
-    }
-
-    private void cancelHomeHold() {
-        car.mainHandler().removeCallbacks(openHome);
-        homePending = false;
-        beforeHomeHold = null;
     }
 
     public int lastButton() {
         return lastButton;
     }
 
-    /** While set, the next press is reported here instead of acting. */
+    /** While set, the next short tap teaches the selected shortcut. */
     public void learn(LearnListener listener) {
         learner = listener;
-        if (listener != null) {
-            cancelHomeHold();
-        }
     }
 
     @Override
@@ -111,33 +88,17 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
     }
 
     private void onKey(int button, int state) {
-        if (state != PRESS) {
-            if (state != LONG_PRESS && button == homeButton()) {
-                homeDown = false;
-                if (homePending) {
-                    MediaHub.Track before = beforeHomeHold;
-                    cancelHomeHold();
-                    if (state == RELEASE || state == LONG_RELEASE) {
-                        mediaPress(button, before);
-                    }
-                }
+        LearnListener learning = learner;
+        if (state == RELEASE) {
+            lastButton = button;
+            if (learning != null) {
+                learner = null;
+                learning.onButton(button);
+            } else if (button == homeButton()) {
+                HomeLauncher.toggleFromWheel(app);
             }
-            return;
-        }
-        if (button == homeButton() && homeDown) {
-            return;
-        }
-        lastButton = button;
-        LearnListener l = learner;
-        if (l != null) {
-            learner = null;
-            l.onButton(button);
-        } else if (button == homeButton()) {
-            homeDown = true;
-            beforeHomeHold = car.media.track();
-            homePending = true;
-            car.mainHandler().postDelayed(openHome, HOME_HOLD_MS);
-        } else {
+        } else if (state == PRESS && learning == null && button != homeButton()) {
+            lastButton = button;
             mediaPress(button, car.media.track());
         }
     }

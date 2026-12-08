@@ -32,7 +32,7 @@ import java.util.concurrent.ExecutorService;
 
 final class Updates {
     private static final String API = "https://api.github.com/repos/";
-    private static final String REPOSITORY_KEY = "github_repository";
+    static final String REPOSITORY = "ValeraVibratorcoreit/launcher";
     private static final String APK_ASSET = "launcher.apk";
     private static final String METADATA_ASSET = "latest.json";
     private static final long MAX_APK = 100L * 1024 * 1024;
@@ -64,41 +64,14 @@ final class Updates {
         } catch (PackageManager.NameNotFoundException impossible) {
             throw new IllegalStateException(impossible);
         }
-        status = repository().isEmpty() ? "Укажи публичный репозиторий с релизами"
-                : "Проверка ещё не выполнялась";
-        if (!repository().isEmpty()) {
-            main.post(backgroundCheck);
-        }
+        status = "Проверка ещё не выполнялась";
+        main.post(backgroundCheck);
     }
 
     String version() { return installed.versionName; }
     String status() { return status; }
     boolean busy() { return checking || installing; }
     boolean canInstall() { return confirmation != null || (available != null && !busy()); }
-
-    String repository() {
-        return prefs.getString(REPOSITORY_KEY, "");
-    }
-
-    boolean setRepository(String input) {
-        String repo = input.trim().replaceFirst("(?i)^https://github\\.com/", "")
-                .replaceFirst("/+$", "").replaceFirst("(?i)\\.git$", "");
-        if (busy() || (!input.trim().isEmpty()
-                && !repo.matches("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}"))
-                || repo.endsWith("/.") || repo.endsWith("/..")) {
-            return false;
-        }
-        main.removeCallbacks(backgroundCheck);
-        prefs.edit().putString(REPOSITORY_KEY, repo).apply();
-        available = null;
-        if (repo.isEmpty()) {
-            status = "Укажи публичный репозиторий с релизами";
-            changed();
-        } else {
-            check(true);
-        }
-        return true;
-    }
 
     void listen(Runnable callback) {
         listener = callback;
@@ -112,10 +85,6 @@ final class Updates {
     }
 
     void check(boolean manual) {
-        String repo = repository();
-        if (repo.isEmpty()) {
-            return;
-        }
         if (checking || installing) {
             if (!manual) {
                 main.postDelayed(backgroundCheck, 60_000L);
@@ -130,7 +99,7 @@ final class Updates {
             Release result = null;
             String error = null;
             try {
-                result = fetchRelease(repo);
+                result = fetchRelease(REPOSITORY);
             } catch (ReleaseException failed) {
                 error = failed.getMessage();
             } catch (Exception failed) {

@@ -129,10 +129,21 @@ public final class HomeActivity extends Activity
     private TextView radioNameView, radioWaveView, radioRtView, radioBandView;
     private RadioScaleView radioScale;
     private MediaButton radioPlayBtn;
-    private TextView wheelHeatButton;
+    private ImageView wheelHeatButton;
+    private int requestedWheelHeat = -1;
+    private final Runnable wheelHeatTimeout = () -> {
+        if (requestedWheelHeat < 0) {
+            return;
+        }
+        EventJournal.record("климат", "обогрев руля: ГУ не подтвердило состояние");
+        requestedWheelHeat = -1;
+        island.show("Обогрев руля", "ГУ не подтвердило переключение. Удержи значок для климата",
+                WARN, null);
+    };
+    private ImageView doorLockBadge;
     private MediaButton mediaPlayBtn;
     private RadioPresets radioPresets;
-    private LinearLayout presetRow;
+    private final LinearLayout[] presetRows = new LinearLayout[2];
     private String presetSig = "";
     private ImageView mediaArt;
     private TextView mediaTitle, mediaArtist, mediaApp;
@@ -213,7 +224,18 @@ public final class HomeActivity extends Activity
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (!uiBroken) {
+            HomeLauncher.setResumed(this, true);
+        }
+    }
+
+    @Override
     protected void onPause() {
+        clock.removeCallbacks(wheelHeatTimeout);
+        requestedWheelHeat = -1;
+        HomeLauncher.setResumed(this, false);
         super.onPause();
         if (isChangingConfigurations() || !hadWindowFocus || uiBroken) {
             return;
@@ -803,11 +825,14 @@ public final class HomeActivity extends Activity
 
     private View buildHeader() {
         boolean portrait = Ui.isPortrait(this);
+        boolean singleRow = !portrait
+                && getResources().getDisplayMetrics().widthPixels >= dp(1080);
         clockView = text(46, ink, true);
         clockView.setSingleLine(true);
         clockView.setIncludeFontPadding(false);
         dateView = text(18, muted, false);
         dateView.setSingleLine(true);
+        dateView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout left = Ui.column(this);
         left.addView(clockView, Ui.wrap());
         left.addView(dateView, Ui.wrap());
@@ -819,14 +844,14 @@ public final class HomeActivity extends Activity
 
         LinearLayout header = Ui.row(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        if (!portrait) {
+        if (singleRow) {
             // Driver's seat heat at the driver's (left) edge, passenger's at the
             // right edge — each within reach of whoever sits on that side.
             header.addView(buildSeatPill(true));
             header.addView(spacerH(dp(16)));
         }
-        header.addView(left);
-        header.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+        header.addView(left, Ui.weightW(1f));
+        header.addView(spacerH(dp(10)));
 
         tempOutsideView = text(24, ink, true);
         tempOutsideView.setText("—°");
@@ -835,15 +860,15 @@ public final class HomeActivity extends Activity
         LinearLayout shade = Ui.row(this);
         shade.setGravity(Gravity.CENTER_VERTICAL);
         shade.setBackground(Ui.round(soft, dp(999), dp(1), line));
-        int shx = dp(16);
+        int shx = dp(singleRow ? 16 : 12);
         shade.setPadding(shx, dp(8), shx, dp(8));
-        shade.addView(makeShadeLabel(portrait ? "Нар." : "Снаружи"));
+        shade.addView(makeShadeLabel(singleRow ? "Снаружи" : "Нар."));
         shade.addView(spacerH(dp(8)));
         shade.addView(tempOutsideView);
         shade.addView(spacerH(dp(14)));
         shade.addView(divider());
         shade.addView(spacerH(dp(14)));
-        shade.addView(makeShadeLabel(portrait ? "Сал." : "Салон"));
+        shade.addView(makeShadeLabel(singleRow ? "Салон" : "Сал."));
         shade.addView(spacerH(dp(8)));
         shade.addView(tempInsideView);
         header.addView(shade);
@@ -858,7 +883,7 @@ public final class HomeActivity extends Activity
             header.addView(spacerH(dp(8)));
         }
         header.addView(pill("Диаг", () -> safeStart(new Intent(this, DiagnosticsActivity.class))));
-        if (!portrait) {
+        if (singleRow) {
             header.addView(spacerH(dp(16)));
             header.addView(buildWheelHeatButton());
             header.addView(spacerH(dp(8)));
@@ -871,7 +896,7 @@ public final class HomeActivity extends Activity
         seatRow.addView(buildSeatPill(true));
         seatRow.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
         seatRow.addView(buildWheelHeatButton());
-        seatRow.addView(spacerH(dp(8)));
+        seatRow.addView(spacerH(dp(10)));
         seatRow.addView(buildSeatPill(false));
         LinearLayout.LayoutParams sp = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = dp(10);
@@ -880,23 +905,73 @@ public final class HomeActivity extends Activity
     }
 
     private View buildWheelHeatButton() {
-        wheelHeatButton = pill("Руль", () -> {
-            int level = car.car.state().wheelHeat;
-            if (level >= 0 && !car.hub.adapter().setAsLauncher(
-                    CarRepository.WHEEL_HEAT, level == 0 ? "1" : "0")) {
-                island.show("Обогрев руля", "ГУ отклонило команду", WARN, null);
+        wheelHeatButton = new ImageView(this);
+        wheelHeatButton.setImageResource(R.drawable.ic_heated_wheel);
+        wheelHeatButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int hit = Math.max(dp(48), (int) (44 * getResources().getDisplayMetrics().density));
+        int icon = dp(28);
+        int padding = Math.max(0, (hit - icon) / 2);
+        wheelHeatButton.setPadding(padding, padding, padding, padding);
+        wheelHeatButton.setLayoutParams(new LinearLayout.LayoutParams(hit, hit));
+        wheelHeatButton.setOnClickListener(v -> {
+            if (requestedWheelHeat >= 0) {
+                return;
             }
+            int level = car.car.state().wheelHeat;
+            int target = level == 0 ? 1 : 0;
+            if (level >= 0 && car.hub.adapter().setAsLauncher(
+                    CarRepository.WHEEL_HEAT, String.valueOf(target))) {
+                requestedWheelHeat = target;
+                EventJournal.record("климат", "запрошен обогрев руля: " + (target == 1 ? "вкл" : "выкл"));
+                renderWheelHeat(car.car.state().wheelHeat);
+                if (requestedWheelHeat >= 0) {
+                    clock.postDelayed(wheelHeatTimeout, 4_000L);
+                }
+                return;
+            }
+            EventJournal.record("климат", level < 0 ? "обогрев руля: нет статуса"
+                    : "обогрев руля: адаптер отклонил запись");
+            openStockClimate();
+        });
+        wheelHeatButton.setOnLongClickListener(v -> {
+            openStockClimate();
+            return true;
         });
         renderWheelHeat(car.car.state().wheelHeat);
         return wheelHeatButton;
     }
 
+    private void openStockClimate() {
+        Intent climate = new Intent("com.gwm.intent.action.TOGGLE_HVAC_FRONT_CONTROLS");
+        climate.setComponent(new android.content.ComponentName("com.gwm.app.hvac",
+                "com.gwm.app.hvac.service.HvacService"));
+        try {
+            HomeFocusGuard.suppressBriefly();
+            if (startService(climate) == null) {
+                island.show("Обогрев руля", "Штатная панель климата недоступна", WARN, null);
+            }
+        } catch (IllegalStateException | SecurityException unavailable) {
+            island.show("Обогрев руля", "ГУ отклонило открытие панели климата", WARN, null);
+        }
+    }
+
     private void renderWheelHeat(int level) {
+        if (requestedWheelHeat >= 0 && level == requestedWheelHeat) {
+            clock.removeCallbacks(wheelHeatTimeout);
+            requestedWheelHeat = -1;
+            EventJournal.record("климат", "обогрев руля: состояние подтверждено");
+        }
         if (wheelHeatButton == null) {
             return;
         }
-        wheelHeatButton.setEnabled(level >= 0);
-        wheelHeatButton.setTextColor(level < 0 ? muted : level == 1 ? HEAT : ink);
+        wheelHeatButton.setEnabled(level >= 0 || car.hub.adapterPresent());
+        if (Integer.valueOf(level).equals(wheelHeatButton.getTag())) {
+            return;
+        }
+        wheelHeatButton.setTag(level);
+        wheelHeatButton.setColorFilter(level < 0 ? muted : level == 1 ? HEAT : ink);
+        wheelHeatButton.setBackground(Ui.round(level == 1 ? tint(HEAT, 40) : soft, dp(999),
+                dp(1), level == 1 ? HEAT : line));
         wheelHeatButton.setContentDescription("Обогрев руля: "
                 + (level < 0 ? "нет данных" : level == 1 ? "включён" : "выключен"));
     }
@@ -983,6 +1058,13 @@ public final class HomeActivity extends Activity
         driveModeView.setBackground(Ui.round(tint(accent, 36), dp(999)));
         driveModeView.setVisibility(View.GONE);
         titleRow.addView(driveModeView);
+        titleRow.addView(spacerH(dp(8)));
+        doorLockBadge = new ImageView(this);
+        doorLockBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int lockPadding = dp(6);
+        doorLockBadge.setPadding(lockPadding, lockPadding, lockPadding, lockPadding);
+        titleRow.addView(doorLockBadge, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        renderDoorLock(car.car.state());
         card.addView(titleRow);
 
         // Tyres as real text beside the car so they stay large on any card size.
@@ -1132,11 +1214,14 @@ public final class HomeActivity extends Activity
         info.setOnClickListener(v -> safeStart(new Intent(this, RadioActivity.class)));
         pane.addView(info, Ui.weightV(1f));
 
-        presetRow = Ui.row(this);
-        presetRow.setWeightSum(RadioPresets.SLOTS);
-        LinearLayout.LayoutParams presetParams = Ui.matchW(dp(52));
-        presetParams.topMargin = dp(3);
-        pane.addView(presetRow, presetParams);
+        for (int row = 0; row < presetRows.length; row++) {
+            LinearLayout presets = Ui.row(this);
+            presets.setWeightSum(RadioPresets.SLOTS_PER_ROW);
+            LinearLayout.LayoutParams params = Ui.matchW(dp(46));
+            params.topMargin = dp(4);
+            pane.addView(presets, params);
+            presetRows[row] = presets;
+        }
 
         LinearLayout controls = Ui.row(this);
         controls.setGravity(Gravity.CENTER);
@@ -1157,7 +1242,7 @@ public final class HomeActivity extends Activity
         controls.addView(spacerH(dp(12)));
         controls.addView(next, new LinearLayout.LayoutParams(dp(54), dp(40)));
         LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(40));
-        controlsParams.topMargin = dp(3);
+        controlsParams.topMargin = dp(9);
         pane.addView(controls, controlsParams);
         renderRadioPlay(car.radio.info().playing);
         return pane;
@@ -1226,7 +1311,8 @@ public final class HomeActivity extends Activity
         StringBuilder sig = new StringBuilder().append(band).append('/').append(info.freqKhz);
         for (int slot = 1; slot <= RadioPresets.SLOTS; slot++) {
             int local = radioPresets.frequency(band, slot);
-            RadioController.Preset carPreset = local > 0 ? null : carPreset(info, slot);
+            RadioController.Preset carPreset = local > 0 || radioPresets.isCleared(band, slot)
+                    ? null : carPreset(info, slot);
             sig.append(',').append(slot).append(':')
                     .append(local)
                     .append('/').append(carPreset == null ? "" : carPreset.freqKhz)
@@ -1237,10 +1323,13 @@ public final class HomeActivity extends Activity
             return;
         }
         presetSig = sig.toString();
-        presetRow.removeAllViews();
+        for (LinearLayout row : presetRows) {
+            row.removeAllViews();
+        }
         for (int slot = 1; slot <= RadioPresets.SLOTS; slot++) {
             int local = radioPresets.frequency(band, slot);
-            RadioController.Preset carPreset = local > 0 ? null : carPreset(info, slot);
+            RadioController.Preset carPreset = local > 0 || radioPresets.isCleared(band, slot)
+                    ? null : carPreset(info, slot);
             int freq = local > 0 ? local : carPreset == null ? -1 : carPreset.freqKhz;
             String name = local > 0 ? radioPresets.name(band, slot)
                     : carPreset == null ? "" : carPreset.ps;
@@ -1260,9 +1349,12 @@ public final class HomeActivity extends Activity
             number.setGravity(Gravity.CENTER);
             chip.addView(number, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            TextView freqView = text(empty ? 12 : 16, current ? accent : ink, true);
+            TextView freqView = text(empty ? 19 : 16, current ? accent : ink, true);
             freqView.setIncludeFontPadding(false);
-            freqView.setText(empty ? "+ назначить" : RadioController.formatFreq(band, freq));
+            freqView.setText(empty ? "+" : RadioController.formatFreq(band, freq));
+            if (empty) {
+                chip.setContentDescription("Назначить пресет " + slot);
+            }
             freqView.setGravity(Gravity.CENTER);
             freqView.setSingleLine(true);
             freqView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1286,10 +1378,10 @@ public final class HomeActivity extends Activity
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (slot < RadioPresets.SLOTS) {
+            if (slot % RadioPresets.SLOTS_PER_ROW != 0) {
                 lp.rightMargin = dp(6);
             }
-            presetRow.addView(chip, lp);
+            presetRows[(slot - 1) / RadioPresets.SLOTS_PER_ROW].addView(chip, lp);
         }
     }
 
@@ -1332,61 +1424,25 @@ public final class HomeActivity extends Activity
                 }).show();
     }
 
-    /**
-     * Writes a slot locally and mirrors it into the head unit's own favourite
-     * list when the adapter is reachable. The V35 {@code favorite_station_action}
-     * path is confirmed, but a rejected write rolls the local value back: a
-     * button that the car did not accept must not survive a launcher restart.
-     * With no adapter at all (the test phone) the local value is the feature.
-     */
+    /** Launcher presets are local and independent of the tuner's slot capacity. */
     private void assignPreset(int band, int slot, int freqKhz, String ps) {
         if (freqKhz <= 0) {
             return;
         }
-        int previousFreq = radioPresets.frequency(band, slot);
-        String previousName = radioPresets.name(band, slot);
         String name = ps == null ? "" : ps.trim();
         if (name.isEmpty()) {
             name = car.radio.info().nameOf(freqKhz);
         }
         radioPresets.save(band, slot, freqKhz, name);
-
-        boolean adapterPresent = car.hub.adapterPresent();
-        boolean acceptedByCar = adapterPresent
-                && car.radio.saveFreqTo(band, slot, freqKhz);
-        if (adapterPresent && !acceptedByCar) {
-            radioPresets.restore(band, slot, previousFreq, previousName);
-            EventJournal.record("радио", "пресет " + slot + " отклонён машиной, откат на "
-                    + (previousFreq > 0 ? RadioController.formatFreq(band, previousFreq)
-                    : "пустой слот"));
-            Toast.makeText(this, "Машина отклонила запись — слот не изменён",
-                    Toast.LENGTH_LONG).show();
-        } else {
-            String label = RadioController.formatFreq(band, freqKhz)
-                    + (band == RadioController.BAND_AM ? " кГц" : " МГц");
-            EventJournal.record("радио", "пресет " + slot + " = " + label
-                    + (acceptedByCar ? " (машина приняла)" : " (только локально)"));
-            island.show("Пресет " + slot,
-                    label + (acceptedByCar ? "" : " · сохранено локально"),
-                    accent, null);
-        }
+        String label = RadioController.formatFreq(band, freqKhz)
+                + (band == RadioController.BAND_AM ? " кГц" : " МГц");
+        island.show("Пресет " + slot, label, accent, null);
         presetSig = "";
         renderPresets(car.radio.info());
     }
 
     private void clearPreset(int band, int slot) {
-        int previousFreq = radioPresets.frequency(band, slot);
-        if (previousFreq <= 0) {
-            return;
-        }
         radioPresets.clear(band, slot);
-        // The confirmed remove form carries the frequency being removed; a
-        // failure here is not fatal because the local slot is the source of
-        // truth for these five buttons.
-        if (car.hub.adapterPresent()) {
-            car.radio.removePreset(band, slot, previousFreq);
-        }
-        EventJournal.record("радио", "пресет " + slot + " очищен");
         presetSig = "";
         renderPresets(car.radio.info());
     }
@@ -1966,6 +2022,7 @@ public final class HomeActivity extends Activity
         fuelTank.setPercent(state.fuelPercent);
         carPanel.refresh();
         renderWheelHeat(state.wheelHeat);
+        renderDoorLock(state);
 
         // Editing is a parked-only activity: if the car starts rolling, keep
         // what was done and get out of the way.
@@ -2006,10 +2063,31 @@ public final class HomeActivity extends Activity
         // Lamps are painted on the CAR card's car, next to the tyre pressures.
         carPanel.setLights(lowBeam, highBeam, leftTurn, rightTurn, hazard,
                 lamps != null && lamps.brake);
-        // Phone-only lock preview: never overrides a topic the car reported.
-        carPanel.setDoorDebug(
-                !state.doorStatusKnown && CarVisualDebug.doorsOpen(this),
-                !state.doorLockKnown && CarVisualDebug.doorUnlocked(this));
+        carPanel.setDoorDebug(!state.doorStatusKnown && CarVisualDebug.doorsOpen(this));
+    }
+
+    private void renderDoorLock(CarState state) {
+        if (doorLockBadge == null) {
+            return;
+        }
+        int lockStatus = state.doorLockKnown ? state.doorLockSts
+                : CarVisualDebug.doorUnlocked(this) ? CarState.DOOR_LOCK_ALL_UNLOCKED
+                        : CarState.DOOR_LOCK_INVALID;
+        if (Integer.valueOf(lockStatus).equals(doorLockBadge.getTag())) {
+            return;
+        }
+        doorLockBadge.setTag(lockStatus);
+        boolean known = lockStatus != CarState.DOOR_LOCK_INVALID;
+        boolean locked = lockStatus == CarState.DOOR_LOCK_ALL_LOCKED;
+        int color = !known ? muted : locked ? accent : WARN;
+        doorLockBadge.setImageResource(!known ? R.drawable.ic_lock_unknown
+                : locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+        doorLockBadge.setColorFilter(color);
+        doorLockBadge.setBackground(Ui.round(known ? tint(color, 32) : soft,
+                dp(999), dp(1), line));
+        doorLockBadge.setContentDescription("Центральный замок: " + (!known ? "нет данных"
+                : locked ? "заперт" : lockStatus == CarState.DOOR_LOCK_DRIVER_UNLOCKED
+                        ? "разблокирована только водительская дверь" : "разблокирован"));
     }
 
     private void applyDriveModeCard(CarState state) {

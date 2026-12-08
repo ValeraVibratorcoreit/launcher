@@ -37,7 +37,7 @@ public final class WheelKeyService extends Service {
         startForeground(61, new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("Кнопка руля для Haval Launcher")
-                .setContentText("Удерживайте обученную кнопку 5 секунд")
+                .setContentText("Нажми обученную кнопку, чтобы открыть или свернуть лаунчер")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build());
