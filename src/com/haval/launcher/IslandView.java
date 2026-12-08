@@ -82,7 +82,7 @@ public final class IslandView extends FrameLayout {
     public IslandView(Context context, float size) {
         super(context);
         pillHeight = Math.round(Ui.dp(context, 66) * size);
-        markerWidth = Math.round(pillHeight * 1.7f);
+        markerWidth = Math.round(pillHeight * 4.5f);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.BLACK);
         bg.setCornerRadius(pillHeight / 2f);
@@ -117,7 +117,8 @@ public final class IslandView extends FrameLayout {
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(title, Ui.wrap());
         texts.addView(subtitle, Ui.wrap());
-        LinearLayout.LayoutParams tp = Ui.wrap();
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tp.leftMargin = Math.round(pillHeight * 0.21f);
         content.addView(texts, tp);
 
@@ -169,7 +170,7 @@ public final class IslandView extends FrameLayout {
             if (sticky.isEmpty()) {
                 hideMarkerThen(null);
             } else {
-                count.setText(String.valueOf(sticky.size()));
+                updateMarkerText();
             }
         }
     }
@@ -239,10 +240,10 @@ public final class IslandView extends FrameLayout {
     }
 
     private void setContent(String t, String sub, int color, boolean marker) {
+        setContentDescription(null);
         title.setText(t);
         subtitle.setText(sub == null ? "" : sub);
         subtitle.setVisibility(TextUtils.isEmpty(sub) || marker ? GONE : VISIBLE);
-        title.setVisibility(marker ? GONE : VISIBLE);
         count.setVisibility(marker ? VISIBLE : GONE);
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
@@ -332,14 +333,13 @@ public final class IslandView extends FrameLayout {
                         handler.postDelayed(this::next, 250)));
     }
 
-    /** Compact red marker: "! 2", pulsing, until every sticky alert clears. */
+    /** Shows the first active alert and how many more are pending. */
     private void showMarker() {
         if (markerShown || placeholder) {
             return;
         }
         markerShown = true;
-        setContent("", "", Color.parseColor("#ff5a5a"), true);
-        count.setText(String.valueOf(sticky.size()));
+        updateMarkerText();
         popIn(() -> {
             animateWidth(pillHeight, markerWidth, EXPAND_MS / 2,
                     new DecelerateInterpolator(), null);
@@ -350,6 +350,14 @@ public final class IslandView extends FrameLayout {
             pulse.setRepeatCount(ValueAnimator.INFINITE);
             pulse.start();
         });
+    }
+
+    private void updateMarkerText() {
+        Message first = sticky.values().iterator().next();
+        setContent(first.title, "", first.color, true);
+        count.setText(sticky.size() == 1 ? "" : "+" + (sticky.size() - 1));
+        count.setVisibility(sticky.size() == 1 ? GONE : VISIBLE);
+        setContentDescription(first.title + ". Нажмите, чтобы открыть предупреждения");
     }
 
     private void hideMarkerThen(final Runnable then) {

@@ -30,6 +30,9 @@ public final class AlertMonitor implements CarRepository.Listener,
     private static final String[] WHEELS = {
             "Передняя левая", "Передняя правая", "Задняя левая", "Задняя правая"};
 
+    private static final String[] BELT_SEATS = {"Водитель", "Передний пассажир",
+            "Сзади слева", "Сзади по центру", "Сзади справа"};
+
     private final Car car;
     private final Map<String, Car.Event> active = new LinkedHashMap<String, Car.Event>();
     private final Map<String, Long> lastAnnounced = new HashMap<String, Long>();
@@ -116,8 +119,15 @@ public final class AlertMonitor implements CarRepository.Listener,
             out.add(critical("hood", "Открыт капот", moving ? "Остановитесь" : "Закройте перед поездкой"));
         }
         if (s.anyBeltUnbuckled()) {
-            out.add(moving ? critical("belt_moving", "Пристегнитесь!", "Ремень не пристёгнут на ходу")
-                    : warn("belt", "Не пристёгнут ремень", "Пристегнитесь перед поездкой"));
+            List<String> seats = new ArrayList<>();
+            for (int i = 0; i < s.beltUnbuckled.length; i++) {
+                if (s.beltUnbuckled[i]) {
+                    seats.add(BELT_SEATS[i]);
+                }
+            }
+            String positions = android.text.TextUtils.join(", ", seats);
+            out.add(moving ? critical("belt_moving", "Пристегнитесь!", positions)
+                    : warn("belt", "Не пристёгнут ремень", positions));
         }
         for (int i = 0; i < 4; i++) {
             float bar = s.tyrePressureBar[i];

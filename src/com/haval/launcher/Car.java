@@ -65,6 +65,7 @@ public final class Car {
     public final WheelKeys wheel;
     public final SongLog songs;
     public final IgnitionMonitor ignition;
+    final Updates updates;
 
     private final Context app;
     private final IslandOverlay overlay;
@@ -100,6 +101,7 @@ public final class Car {
         // Must be created before hub.start(): it adds car.basic.power_mode to
         // the single subscription/poll and launches the home screen on ACC ON.
         ignition = new IgnitionMonitor(app, hub);
+        updates = new Updates(app, this);
         hub.start();
     }
 
@@ -134,6 +136,17 @@ public final class Car {
         });
     }
 
+    /** Returns true only when the update can be shown now. Main thread only. */
+    boolean showUpdate(Event event) {
+        if (eventListeners.isEmpty()) {
+            return overlay.show(event, new ThemeStore(app).resolve(car.state()).accent);
+        }
+        for (EventListener listener : eventListeners) {
+            listener.onEvent(event);
+        }
+        return true;
+    }
+
     public void resolveKey(final String key) {
         main.post(() -> {
             java.util.Iterator<Event> it = pending.iterator();
@@ -160,6 +173,7 @@ public final class Car {
             }
         }
         alerts.replayActiveSticky(listener);
+        updates.announce();
     }
 
     public void removeEventListener(EventListener listener) {

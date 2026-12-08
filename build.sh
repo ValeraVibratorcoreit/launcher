@@ -54,7 +54,7 @@ echo "==> aapt2 compile+link"
   "$OUT/compiled_res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 28 --target-sdk-version 34 \
-  --version-code 1 --version-name 0.1.0
+  --version-code "${VERSION_CODE:-2}" --version-name "${VERSION_NAME:-0.2.0}"
 
 echo "==> javac"
 find "$HERE/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -78,16 +78,25 @@ cp "$OUT/app-unsigned.apk" "$OUT/app-alignment.apk"
 echo "==> zipalign"
 "$BT/zipalign" -f 4 "$OUT/app-alignment.apk" "$OUT/launcher-unsigned.apk"
 
-echo "==> sign (debug key, generated if absent)"
-KEYSTORE="$HERE/debug.keystore"
-if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -keystore "$KEYSTORE" -storepass android \
-    -keypass android -alias launcher -keyalg RSA -keysize 2048 -validity 3650 \
-    -dname "CN=Haval Launcher Debug" >/dev/null
+if [ "${1:-}" = "--release" ]; then
+  : "${RELEASE_KEYSTORE:?Set RELEASE_KEYSTORE}"
+  : "${RELEASE_KEY_ALIAS:?Set RELEASE_KEY_ALIAS}"
+  : "${RELEASE_STORE_PASSWORD:?Set RELEASE_STORE_PASSWORD}"
+  : "${RELEASE_KEY_PASSWORD:?Set RELEASE_KEY_PASSWORD}"
+  "$BT/apksigner" sign --ks "$RELEASE_KEYSTORE" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+    --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+    --out "$OUT/launcher-signed.apk" "$OUT/launcher-unsigned.apk"
+else
+  KEYSTORE="$HERE/debug.keystore"
+  if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -keystore "$KEYSTORE" -storepass android \
+      -keypass android -alias launcher -keyalg RSA -keysize 2048 -validity 3650 \
+      -dname "CN=Haval Launcher Debug" >/dev/null
+  fi
+  "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias launcher \
+    --ks-pass pass:android --key-pass pass:android \
+    --out "$OUT/launcher-signed.apk" "$OUT/launcher-unsigned.apk"
 fi
-cp "$OUT/launcher-unsigned.apk" "$OUT/launcher-debug.apk"
-"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT/launcher-signed.apk" "$OUT/launcher-debug.apk"
 "$BT/apksigner" verify --print-certs "$OUT/launcher-signed.apk" | head -6
 
 echo "==> artifacts:"

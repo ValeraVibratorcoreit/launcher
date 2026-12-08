@@ -1,3 +1,5 @@
 out/
 debug.keystore
 *.keystore
+server/releases/
+__pycache__/

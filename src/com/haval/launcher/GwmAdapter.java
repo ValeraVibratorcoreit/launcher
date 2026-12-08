@@ -185,8 +185,12 @@ public final class GwmAdapter {
     }
 
     /** Write a topic; uses the V35 packageName override when the own-package write fails. */
+    boolean setAsLauncher(String id, String value) {
+        return setWithPackage(id, value, appContext.getPackageName());
+    }
+
     public boolean set(String id, String value) {
-        if (setWithPackage(id, value, appContext.getPackageName())) {
+        if (setAsLauncher(id, value)) {
             return true;
         }
         if (!isWriteOverrideEnabled()) {

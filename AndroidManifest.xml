@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.haval.launcher"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    package="com.haval.launcher">
 
     <!-- Read vehicle telemetry: normal protection level, granted to any declaring APK. -->
     <uses-permission android:name="com.gwm.android.adapter.permission.GET_DATA" />
@@ -12,6 +10,8 @@
     <uses-permission android:name="com.gwm.android.adapter.permission.SET_DATA" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- So the weather card can use the head unit's own GPS instead of a
          hardcoded city; falls back to IP-based geolocation if not granted. -->
@@ -19,18 +19,18 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Own-task moveToFront fallback for Android 10+ background starts. -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Floating "smart button" that stays above other apps. -->
+    <!-- Notification island overlay. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Backup to Download/ on Android 9 head units without a file picker. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -38,6 +38,7 @@
         android:label="@string/app_name"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security"
         android:supportsRtl="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
@@ -109,14 +110,14 @@
             </intent-filter>
         </service>
 
-        <service
-            android:name=".OverlayService"
+        <service android:name=".WheelKeyService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="floating_launcher_button" />
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="steering_wheel_home_shortcut" />
         </service>
+
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

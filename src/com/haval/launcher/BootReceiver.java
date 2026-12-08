@@ -12,9 +12,8 @@ import android.util.Log;
  *
  * <ul>
  *   <li>{@code BOOT_COMPLETED} / {@code QUICKBOOT_POWERON}: start the car model
- *       and the floating button, then bring the home screen up after the
- *       system UI has settled — the same action as tapping the floating
- *       button ({@code NEW_TASK | REORDER_TO_FRONT}).</li>
+ *       and the learned steering-wheel shortcut, then bring home up after the
+ *       system UI has settled.</li>
  *   <li>{@code car.basic.power_mode} ACC ON is handled by
  *       {@link IgnitionMonitor}; this receiver also accepts the vendor
  *       {@code android.intent.action.powermodechange} broadcast as a fallback
@@ -68,7 +67,7 @@ public final class BootReceiver extends BroadcastReceiver {
             int powerMode = intent.getIntExtra("powermode", -1);
             if (powerMode == 4 || powerMode == 8 || powerMode == 9 || powerMode == 11) {
                 Log.i("HavalLauncher", "powermodechange -> on: " + powerMode);
-                Car.get(app);
+                WheelKeyService.sync(app, Car.get(app).wheel.homeButton());
                 HomeLauncher.onIgnition(app);
             } else if (powerMode == 5 || powerMode == 6 || powerMode == 7) {
                 HomeFocusGuard.disarm();
@@ -86,18 +85,10 @@ public final class BootReceiver extends BroadcastReceiver {
         // Start the car model now, so the seat-heating autopilot and alert
         // tracking run from ignition even before the home screen shows.
         try {
-            Car.get(app);
+            WheelKeyService.sync(app, Car.get(app).wheel.homeButton());
         } catch (Exception failed) {
             Log.w("HavalLauncher", "car start failed: " + failed);
         }
-        if (OverlayService.isEnabled(app) && OverlayService.canStart(app)) {
-            try {
-                OverlayService.start(app);
-            } catch (Exception failed) {
-                Log.w("HavalLauncher", "overlay autostart failed: " + failed);
-            }
-        }
-
         // LOCKED_BOOT_COMPLETED runs before the user is unlocked; launching an
         // activity there is unreliable, so only the full boot launches home.
         if (Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)) {

@@ -127,6 +127,8 @@ public final class HomeActivity extends Activity
     private boolean lastTrackPlaying;
     private TextView radioNameView, radioWaveView, radioRtView, radioBandView;
     private RadioScaleView radioScale;
+    private MediaButton radioPlayBtn;
+    private TextView wheelHeatButton;
     private MediaButton mediaPlayBtn;
     private RadioPresets radioPresets;
     private LinearLayout presetRow;
@@ -248,7 +250,7 @@ public final class HomeActivity extends Activity
             }
             EventJournal.record("лаунчер", "возврат на передний план: " + why);
             // Re-assert immersive mode and ask the window for focus; then the
-            // same startActivity path the floating button uses.
+            // same startActivity path as the steering-wheel shortcut.
             hideStatusBarShade();
             getWindow().getDecorView().requestFocus();
             HomeLauncher.launchNow(this, "фокус: " + why);
@@ -353,6 +355,7 @@ public final class HomeActivity extends Activity
             return;
         }
         clock.post(clockTick);
+        WheelKeyService.sync(this, car.wheel.homeButton());
         // Each subsystem attaches independently: a bug in one must never take
         // the whole home screen down with it.
         startSafely("car", () -> car.car.addListener(this));
@@ -854,6 +857,8 @@ public final class HomeActivity extends Activity
         header.addView(pill("Диаг", () -> safeStart(new Intent(this, DiagnosticsActivity.class))));
         if (!portrait) {
             header.addView(spacerH(dp(16)));
+            header.addView(buildWheelHeatButton());
+            header.addView(spacerH(dp(8)));
             header.addView(buildSeatPill(false));
             return header;
         }
@@ -862,11 +867,35 @@ public final class HomeActivity extends Activity
         LinearLayout seatRow = Ui.row(this);
         seatRow.addView(buildSeatPill(true));
         seatRow.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+        seatRow.addView(buildWheelHeatButton());
+        seatRow.addView(spacerH(dp(8)));
         seatRow.addView(buildSeatPill(false));
         LinearLayout.LayoutParams sp = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = dp(10);
         column.addView(seatRow, sp);
         return column;
+    }
+
+    private View buildWheelHeatButton() {
+        wheelHeatButton = pill("Руль", () -> {
+            int level = car.car.state().wheelHeat;
+            if (level >= 0 && !car.hub.adapter().setAsLauncher(
+                    CarRepository.WHEEL_HEAT, level == 0 ? "1" : "0")) {
+                island.show("Обогрев руля", "ГУ отклонило команду", WARN, null);
+            }
+        });
+        renderWheelHeat(car.car.state().wheelHeat);
+        return wheelHeatButton;
+    }
+
+    private void renderWheelHeat(int level) {
+        if (wheelHeatButton == null) {
+            return;
+        }
+        wheelHeatButton.setEnabled(level >= 0);
+        wheelHeatButton.setTextColor(level < 0 ? muted : level == 1 ? HEAT : ink);
+        wheelHeatButton.setContentDescription("Обогрев руля: "
+                + (level < 0 ? "нет данных" : level == 1 ? "включён" : "выключен"));
     }
 
     /**
@@ -1089,9 +1118,7 @@ public final class HomeActivity extends Activity
         info.addView(waveRow, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         radioScale = new RadioScaleView(this);
         radioScale.setColors(accent, muted, line);
-        // 32 dp, not 46: the three-row portrait card is the tightest layout and
-        // the scale only needs to show the tick row without clipping.
-        LinearLayout.LayoutParams scaleP = Ui.matchW(dp(32));
+        LinearLayout.LayoutParams scaleP = Ui.matchW(dp(28));
         scaleP.topMargin = dp(1);
         info.addView(radioScale, scaleP);
         radioRtView = text(17, muted, false);
@@ -1100,23 +1127,42 @@ public final class HomeActivity extends Activity
         radioRtView.setVisibility(View.GONE);
         info.addView(radioRtView);
         info.setOnClickListener(v -> safeStart(new Intent(this, RadioActivity.class)));
-        pane.addView(info, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
+        pane.addView(info, Ui.weightV(1f));
 
-        pane.addView(new View(this), Ui.weightV(1f));
-
-        // Five numbered presets replace the old prev / pause / next row. Short
-        // tap = tune the slot, long press = store the current station in it.
-        // Band switching stays on the header chip, the full station list stays
-        // behind the frequency line, so no radio function is lost.
         presetRow = Ui.row(this);
         presetRow.setWeightSum(RadioPresets.SLOTS);
-        // 56 dp fits number + frequency + optional RDS name at 1.0–1.3 font
-        // scale after CardScaler; the old 64 dp plus the 46 dp scale pushed the
-        // row past the three-row portrait cell and it drew over the card below.
-        LinearLayout.LayoutParams presetParams = Ui.matchW(dp(56));
+        LinearLayout.LayoutParams presetParams = Ui.matchW(dp(52));
         presetParams.topMargin = dp(3);
         pane.addView(presetRow, presetParams);
+
+        LinearLayout controls = Ui.row(this);
+        controls.setGravity(Gravity.CENTER);
+        MediaButton previous = new MediaButton(this, MediaButton.PREV, soft, ink);
+        radioPlayBtn = new MediaButton(this, MediaButton.PLAY, accent, bg);
+        MediaButton next = new MediaButton(this, MediaButton.NEXT, soft, ink);
+        previous.setContentDescription("Поиск предыдущей станции");
+        next.setContentDescription("Поиск следующей станции");
+        previous.setOnClickListener(v -> car.radio.seekDown());
+        next.setOnClickListener(v -> car.radio.seekUp());
+        radioPlayBtn.setOnClickListener(v -> {
+            car.radio.playPause();
+            renderRadioPlay(car.radio.info().playing);
+        });
+        controls.addView(previous, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        controls.addView(spacerH(dp(12)));
+        controls.addView(radioPlayBtn, new LinearLayout.LayoutParams(dp(64), dp(40)));
+        controls.addView(spacerH(dp(12)));
+        controls.addView(next, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(40));
+        controlsParams.topMargin = dp(3);
+        pane.addView(controls, controlsParams);
+        renderRadioPlay(car.radio.info().playing);
         return pane;
+    }
+
+    private void renderRadioPlay(boolean playing) {
+        radioPlayBtn.setType(playing ? MediaButton.PAUSE : MediaButton.PLAY);
+        radioPlayBtn.setContentDescription(playing ? "Пауза радио" : "Включить радио");
     }
 
     private LinearLayout buildMediaPane() {
@@ -1916,6 +1962,7 @@ public final class HomeActivity extends Activity
         fuelTankPctView.setText(fmt(state.fuelPercent, 0, "%"));
         fuelTank.setPercent(state.fuelPercent);
         carPanel.refresh();
+        renderWheelHeat(state.wheelHeat);
 
         // Editing is a parked-only activity: if the car starts rolling, keep
         // what was done and get out of the way.
@@ -1984,6 +2031,7 @@ public final class HomeActivity extends Activity
         runOnUiThread(() -> guarded("onRadio", () -> {
             String name = info.nameOf(info.freqKhz);
             radioNameView.setText(name.isEmpty() ? "Радио" : name);
+            renderRadioPlay(info.playing);
             radioWaveView.setText(info.waveLabel());
             radioBandView.setText(info.band == RadioController.BAND_AM ? "AM → FM" : "FM → AM");
             radioScale.setStation(info.band, info.freqKhz, info.presets());
@@ -2170,7 +2218,7 @@ public final class HomeActivity extends Activity
         return Ui.text(this, sizeSp, color, bold);
     }
 
-    private View pill(String label, final Runnable action) {
+    private TextView pill(String label, final Runnable action) {
         TextView view = text(19, ink, true);
         view.setText(label);
         view.setGravity(Gravity.CENTER);

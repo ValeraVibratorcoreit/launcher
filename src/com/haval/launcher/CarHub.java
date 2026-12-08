@@ -72,6 +72,7 @@ public final class CarHub {
         Log.i(TAG, "hub: " + ids.size() + " topics, push=" + pushed);
         // The poll always runs: not every firmware pushes every topic (radio and
         // comfort topics were seen only by polling). Duplicates are dropped below.
+        ids.remove(WheelKeys.TOPIC);
         adapter.startPollFallback(ids, sink);
     }
 
@@ -81,7 +82,7 @@ public final class CarHub {
         }
         String v = value == null ? "" : value;
         synchronized (this) {
-            if (v.equals(last.get(id))) {
+            if (!WheelKeys.TOPIC.equals(id) && v.equals(last.get(id))) {
                 return;
             }
             last.put(id, v);
