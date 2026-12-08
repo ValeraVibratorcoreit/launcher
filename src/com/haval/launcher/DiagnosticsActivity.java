@@ -123,6 +123,7 @@ public final class DiagnosticsActivity extends Activity {
         ids.addAll(RadioController.TOPICS);
         ids.addAll(SeatHeatController.TOPICS);
         ids.add(WheelKeys.TOPIC);
+        ids.add("car.basic.brake_pedal");
         return ids;
     }
 
