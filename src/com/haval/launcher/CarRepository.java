@@ -20,10 +20,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
     /** GWM_DoorLockSts; int 0..3 (0 locked, 1 unlocked, 2 driver door, 3 invalid). */
     public static final String DOOR_LOCK_STATUS = "car.basic.door_lock_status";
     public static final String SEAT_BELT = "car.basic.seat_belt_warning";
-    private static final List<String> REAR_SBR = Arrays.asList(
-            "car.comfort.setting.sec_row_left_sbr",
-            "car.comfort.setting.sec_row_mid_sbr",
-            "car.comfort.setting.sec_row_right_sbr");
     public static final String WHEEL_HEAT = "car.basic.steer_wheel_heating_enable";
     public static final String TPMS_STATUS = "car.basic.tpms_status";
     public static final String BATTERY_VOLTAGE = "car.basic.battery_voltage";
@@ -54,7 +50,7 @@ public final class CarRepository implements GwmAdapter.TopicListener {
 
     public static final List<String> TOPICS = Arrays.asList(
             DOOR_STATUS, DOOR_LOCK_STATUS, SEAT_BELT,
-            REAR_SBR.get(0), REAR_SBR.get(1), REAR_SBR.get(2), WHEEL_HEAT,
+            WHEEL_HEAT,
             TPMS_STATUS, BATTERY_VOLTAGE, COOLANT_TEMP,
             FUEL_PERCENT, RANGE_KM, ODOMETER, OUTSIDE_TEMP, INSIDE_TEMP,
             TRIP_DISTANCE, TRIP_DRIVETIME, TRIP_AVG_SPEED, TRIP_AVG_FUEL, AVG_FUEL,
@@ -67,7 +63,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
 
     private final CarHub hub;
     private final CarState state = new CarState();
-    private final boolean[] rearSbrKnown = new boolean[3];
     private final List<Listener> listeners = new java.util.concurrent.CopyOnWriteArrayList<Listener>();
 
     CarRepository(CarHub hub) {
@@ -114,13 +109,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
             applyDoorLock(value);
         } else if (SEAT_BELT.equals(id)) {
             applyBelts(value);
-        } else if (REAR_SBR.contains(id)) {
-            int rear = REAR_SBR.indexOf(id);
-            float warning = Parsing.firstFloat(value, -1f);
-            if (warning == 0f || warning == 1f) {
-                rearSbrKnown[rear] = true;
-                state.beltUnbuckled[rear + 2] = warning == 1f;
-            }
         } else if (WHEEL_HEAT.equals(id)) {
             float status = Parsing.firstFloat(value, -1f);
             state.wheelHeat = status == 0f || status == 1f ? (int) status : -1;
@@ -333,6 +321,9 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         float raw = Parsing.firstFloat(value, Float.NaN);
         int sts = raw == 0f || raw == 1f || raw == 2f
                 ? (int) raw : CarState.DOOR_LOCK_INVALID;
+        if (state.doorLockSts != sts) {
+            EventJournal.record("адаптер", "центральный замок: " + value);
+        }
         state.doorLockSts = sts;
         state.doorLockKnown = sts != CarState.DOOR_LOCK_INVALID;
     }
@@ -368,20 +359,19 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         state.doorStatusKnown = true;
     }
 
-    /**
-     * Belt warning array [FL, FR, RL, RC, RR]: 1 = seated but unbuckled, 0 =
-     * buckled or empty, -1 = unknown (left unchanged). Matches the field log the
-     * notification reader was calibrated against.
-     */
+    /** Read the driver and front passenger entries from the belt warning array. */
     private void applyBelts(String value) {
         float[] parsed = Parsing.floatArray(value);
         for (int i = 0; i < state.beltUnbuckled.length && i < parsed.length; i++) {
-            if (i >= 2 && rearSbrKnown[i - 2]) {
-                continue;
-            }
-            if (Parsing.isFinite(parsed[i]) && parsed[i] >= 0f) {
-                state.beltUnbuckled[i] = parsed[i] >= 1f;
-            }
+            updateBelt(i, parsed[i]);
+        }
+    }
+
+    private void updateBelt(int index, float warning) {
+        boolean unbuckled = warning == 1f;
+        if (state.beltUnbuckled[index] != unbuckled) {
+            state.beltUnbuckled[index] = unbuckled;
+            EventJournal.record("ремни", "место " + (index + 1) + ": " + warning);
         }
     }
 

@@ -2050,10 +2050,10 @@ public final class HomeActivity extends Activity
      */
     private void applyLightState(CarState state) {
         ClusterLampProtocol.Snapshot lamps = car.clusterLamps.snapshot();
-        boolean lowBeam = lamps != null ? lamps.lowBeam
-                : state.lowBeamKnown ? state.lowBeamLightOn : CarVisualDebug.lowBeam(this);
-        boolean highBeam = lamps != null ? lamps.highBeam
-                : state.highBeamKnown ? state.highBeamLightOn : CarVisualDebug.highBeam(this);
+        boolean lowBeam = state.lowBeamKnown ? state.lowBeamLightOn
+                : lamps != null ? lamps.lowBeam : CarVisualDebug.lowBeam(this);
+        boolean highBeam = state.highBeamKnown ? state.highBeamLightOn
+                : lamps != null ? lamps.highBeam : CarVisualDebug.highBeam(this);
         boolean leftTurn = state.leftTurnKnown ? state.leftTurnLightOn : CarVisualDebug.leftTurn(this);
         boolean rightTurn = state.rightTurnKnown ? state.rightTurnLightOn : CarVisualDebug.rightTurn(this);
         boolean hazard = state.hazardKnown ? state.hazardLightsOn : CarVisualDebug.hazard(this);
@@ -2079,11 +2079,11 @@ public final class HomeActivity extends Activity
         doorLockBadge.setTag(lockStatus);
         boolean known = lockStatus != CarState.DOOR_LOCK_INVALID;
         boolean locked = lockStatus == CarState.DOOR_LOCK_ALL_LOCKED;
-        int color = !known ? muted : locked ? accent : WARN;
+        int color = !known ? muted : locked ? ink : WARN;
         doorLockBadge.setImageResource(!known ? R.drawable.ic_lock_unknown
                 : locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
         doorLockBadge.setColorFilter(color);
-        doorLockBadge.setBackground(Ui.round(known ? tint(color, 32) : soft,
+        doorLockBadge.setBackground(Ui.round(known && !locked ? tint(WARN, 32) : soft,
                 dp(999), dp(1), line));
         doorLockBadge.setContentDescription("Центральный замок: " + (!known ? "нет данных"
                 : locked ? "заперт" : lockStatus == CarState.DOOR_LOCK_DRIVER_UNLOCKED

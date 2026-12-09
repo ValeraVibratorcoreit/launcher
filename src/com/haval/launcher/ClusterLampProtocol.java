@@ -18,7 +18,9 @@ final class ClusterLampProtocol {
     static final int STATUS = 7;
 
     private static final int PREFIX_SIZE = 8;
-    private static final int HEADER_SIZE = 25;
+    // V35 CFdbMessageHeader serializes the message type as one byte,
+    // followed by serial, code, flags, object, payload size and option flags.
+    private static final int HEADER_SIZE = 22;
     private static final int MAX_FRAME = 128 * 1024;
     private static final int SUBSCRIBE = 3;
     private static final int SIDEBAND = 5;
@@ -46,7 +48,7 @@ final class ClusterLampProtocol {
     private static byte[] encode(int type, int serial, int code, int flags, byte[] payload) {
         int length = PREFIX_SIZE + HEADER_SIZE + payload.length;
         return buffer(length).putInt(length).putInt(HEADER_SIZE)
-                .putInt(type).putInt(serial).putInt(code).putInt(flags)
+                .put((byte) type).putInt(serial).putInt(code).putInt(flags)
                 .putInt(0).putInt(payload.length).put((byte) 0).put(payload).array();
     }
 
@@ -60,14 +62,16 @@ final class ClusterLampProtocol {
         byte[] bytes = new byte[length - PREFIX_SIZE];
         input.readFully(bytes);
         ByteBuffer header = littleEndian(bytes);
-        int type = header.getInt();
+        int type = Byte.toUnsignedInt(header.get());
         header.getInt(); // serial
         int code = header.getInt();
         header.getInt(); // flags
         int object = header.getInt();
         int payloadSize = header.getInt();
         if (payloadSize < 0 || payloadSize > bytes.length - headerSize) {
-            throw new IOException("Некорректный размер данных FDBus");
+            throw new IOException("Некорректный размер данных FDBus: тип " + type
+                    + ", код " + code + ", размер " + payloadSize
+                    + ", доступно " + (bytes.length - headerSize));
         }
         return new Frame(type, code, object,
                 Arrays.copyOfRange(bytes, headerSize, headerSize + payloadSize));
@@ -84,17 +88,8 @@ final class ClusterLampProtocol {
         int count = Short.toUnsignedInt(in.getShort());
         List<String> addresses = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            readString(in); // address without scheme
-            require(in, 5);
-            in.getInt(); // port
-            in.get(); // socket type
+            // The V35 name server serializes the address list as strings.
             String url = readString(in);
-            require(in, 1);
-            int options = Byte.toUnsignedInt(in.get());
-            if ((options & 1) != 0) {
-                require(in, 4);
-                in.getInt(); // UDP port
-            }
             if (url.startsWith("ipc://")) {
                 addresses.add(0, url);
             } else if (url.startsWith("tcp://")) {
@@ -179,7 +174,8 @@ final class ClusterLampProtocol {
 
     private static void require(ByteBuffer in, int bytes) throws IOException {
         if (in.remaining() < bytes) {
-            throw new IOException("Неполный пакет FDBus");
+            throw new IOException("Неполный пакет FDBus на смещении " + in.position()
+                    + ": нужно " + bytes + " Б, осталось " + in.remaining() + " Б");
         }
     }
 

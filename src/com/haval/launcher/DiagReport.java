@@ -332,7 +332,7 @@ final class DiagReport {
                 continue;
             }
             name = name.substring(0, name.length() - 4);
-            if ("crashlog".equals(name)) {
+            if ("crashlog".equals(name) || LocalAdbActivity.HISTORY_PREFS.equals(name)) {
                 continue;
             }
             Map<String, ?> values;

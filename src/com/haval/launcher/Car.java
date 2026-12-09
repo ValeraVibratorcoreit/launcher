@@ -103,6 +103,7 @@ public final class Car {
         // the single subscription/poll and launches the home screen on ACC ON.
         ignition = new IgnitionMonitor(app, hub);
         updates = new Updates(app, this);
+        hub.addTopics(VehicleDiagnostics.EXTRA_TOPICS);
         hub.start();
     }
 

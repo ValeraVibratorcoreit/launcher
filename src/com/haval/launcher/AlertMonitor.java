@@ -30,8 +30,7 @@ public final class AlertMonitor implements CarRepository.Listener,
     private static final String[] WHEELS = {
             "Передняя левая", "Передняя правая", "Задняя левая", "Задняя правая"};
 
-    private static final String[] BELT_SEATS = {"Водитель", "Передний пассажир",
-            "Сзади слева", "Сзади по центру", "Сзади справа"};
+    private static final String[] BELT_SEATS = {"Водитель", "Передний пассажир"};
 
     private final Car car;
     private final Map<String, Car.Event> active = new LinkedHashMap<String, Car.Event>();

@@ -345,7 +345,7 @@ public final class CarPanelView extends View {
         drawDoor(canvas, openness[1], right, frontY, doorLen, u, false); // FR
         drawDoor(canvas, openness[3], right, rearY, doorLen, u, false);  // RR
 
-        // --- seat-belt warnings inside the cabin (only unbuckled seats shown) ---
+        // --- seat-belt indicators inside the cabin ---
         float cabinL = left + u * 1.9f;
         float cabinR = right - u * 1.9f;
         float cabinT = top + u * 6.2f;
@@ -353,17 +353,12 @@ public final class CarPanelView extends View {
         float cw = cabinR - cabinL;
         float ch = cabinB - cabinT;
         float colL = cabinL + cw * 0.27f;
-        float colC = cabinL + cw * 0.5f;
         float colR = cabinL + cw * 0.73f;
         float rowFront = cabinT + ch * 0.26f;
-        float rowRear = cabinT + ch * 0.72f;
         // In demo mode (long-press) show a sample so placement is visible without live data.
         boolean[] belt = state.beltUnbuckled;
         drawBeltIfNeeded(canvas, belt[0] || demo, colL, rowFront, u); // FL driver
         drawBeltIfNeeded(canvas, belt[1] || demo, colR, rowFront, u); // FR
-        drawBeltIfNeeded(canvas, belt[2] || demo, colL, rowRear, u);  // RL
-        drawBeltIfNeeded(canvas, belt[3] || demo, colC, rowRear, u);  // RC rear-centre
-        drawBeltIfNeeded(canvas, belt[4] || demo, colR, rowRear, u);  // RR
 
     }
 

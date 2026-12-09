@@ -32,9 +32,9 @@ public final class CarState {
 
     public volatile int wheelHeat = -1;
 
-    // Seat belts, unbuckled warning: FL(driver), FR, RL, RC(rear-centre), RR.
+    // Front seat belts, unbuckled warning: driver, passenger.
     // true = occupant seated but belt not fastened.
-    public final boolean[] beltUnbuckled = new boolean[5];
+    public final boolean[] beltUnbuckled = new boolean[2];
 
     // Tyres by wheel FL, FR, RL, RR.
     public final float[] tyrePressureBar = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};

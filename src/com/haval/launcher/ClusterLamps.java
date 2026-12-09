@@ -85,7 +85,13 @@ final class ClusterLamps {
                         }
                         if (frame.type == ClusterLampProtocol.BROADCAST
                                 && frame.object == 0 && frame.code == ClusterLampProtocol.LAMPS) {
-                            ClusterLampProtocol.Snapshot lamps = ClusterLampProtocol.lamps(frame.payload);
+                            ClusterLampProtocol.Snapshot lamps;
+                            try {
+                                lamps = ClusterLampProtocol.lamps(frame.payload);
+                            } catch (IOException invalid) {
+                                throw new IOException("Снимок стопов (" + frame.payload.length
+                                        + " Б): " + invalid.getMessage(), invalid);
+                            }
                             publish(lamps, "ICUFunction_1_5 · стоп " + (lamps.brake ? "1" : "0")
                                     + " · ближний " + (lamps.lowBeam ? "1" : "0")
                                     + " · дальний " + (lamps.highBeam ? "1" : "0"));
@@ -138,8 +144,13 @@ final class ClusterLamps {
                 }
                 if (frame.type == ClusterLampProtocol.BROADCAST && frame.object == 0
                         && frame.code == ClusterLampProtocol.SERVICE_ONLINE) {
-                    ClusterLampProtocol.ServiceAddress address =
-                            ClusterLampProtocol.serviceAddress(frame.payload);
+                    ClusterLampProtocol.ServiceAddress address;
+                    try {
+                        address = ClusterLampProtocol.serviceAddress(frame.payload);
+                    } catch (IOException invalid) {
+                        throw new IOException("Адрес службы (" + frame.payload.length
+                                + " Б): " + invalid.getMessage(), invalid);
+                    }
                     if (address != null && !address.urls.isEmpty()) {
                         return address;
                     }

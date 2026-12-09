@@ -863,6 +863,10 @@ public final class SettingsActivity extends Activity {
         TextView system = rowButton("Настройки Android", palette.ink);
         system.setOnClickListener(v -> safeSystemSettings());
         card.addView(system);
+        card.addView(Ui.gap(this, Ui.dp(this, 8)));
+        TextView adb = rowButton("Локальная ADB-консоль", palette.ink);
+        adb.setOnClickListener(v -> startActivity(new Intent(this, LocalAdbActivity.class)));
+        card.addView(adb);
         return card;
     }
 

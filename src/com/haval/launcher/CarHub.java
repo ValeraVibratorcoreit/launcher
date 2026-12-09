@@ -86,6 +86,7 @@ public final class CarHub {
                 return;
             }
             last.put(id, v);
+            VehicleDiagnostics.recordTopic(id, v);
         }
         for (GwmAdapter.TopicListener listener : listeners) {
             try {
