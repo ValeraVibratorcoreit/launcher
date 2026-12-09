@@ -24,8 +24,8 @@ import java.util.Locale;
 
 /**
  * Trip and fuel journal: this month's figures, a chart of the last eight
- * weeks (distance as bars, consumption as dots), refuels with litres and price
- * the person can fill in, the recent trips, and the slow car-health data
+ * weeks (distance as bars, consumption as dots), refuels with litres the
+ * person can correct, the recent trips, and the slow car-health data
  * (cold tyre pressures, battery before start).
  */
 public final class LogActivity extends Activity implements TripLog.Listener {
@@ -84,17 +84,11 @@ public final class LogActivity extends Activity implements TripLog.Listener {
 
         TripLog log = car.trips;
         long monthStart = monthStart();
-        float cpk = log.costPerKm();
-        float spend = log.monthSpend();
         View[] tiles = {
                 tile(fmt(log.kmSince(monthStart), 0), "км за месяц"),
                 tile(fmt(log.l100(30), 1), "л/100 за 30 дней"),
-                tile(Float.isNaN(cpk) ? "—" : String.format(Locale.getDefault(), "%.1f ₽", cpk),
-                        "за километр"),
-                tile(spend > 0 ? Math.round(spend) + " ₽" : "—", "топливо за месяц"),
         };
-        // Four in a row on the head unit, two by two on a narrow screen.
-        int perRow = Ui.isPortrait(this) ? 2 : 4;
+        int perRow = 2;
         LinearLayout row = null;
         for (int i = 0; i < tiles.length; i++) {
             if (i % perRow == 0) {
@@ -128,7 +122,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         fuelHead.addView(tank);
         fuel.addView(fuelHead, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         fuel.addView(Ui.label(this, 14, palette.muted, false,
-                "Определяются сами по росту уровня топлива. Тап — указать литры и цену с чека."));
+                "Определяются сами по росту уровня топлива. Тап — поправить объём."));
         List<TripLog.Refuel> refuels = log.refuels();
         if (refuels.isEmpty()) {
             fuel.addView(Ui.label(this, 17, palette.muted, false, "Пока не было"));
@@ -162,8 +156,6 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         row.addView(Ui.label(this, 18, palette.ink, false,
                 litres + "  ·  " + Math.round(r.fromPct) + " → " + Math.round(r.toPct) + " %"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(Ui.label(this, 18, r.price > 0 ? palette.accent : palette.muted, true,
-                r.price > 0 ? Math.round(r.total()) + " ₽" : "цена?"));
         row.setOnClickListener(v -> editRefuel(r));
         return row;
     }
@@ -219,25 +211,26 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         int pad = Ui.dp(this, 20);
         form.setPadding(pad, pad / 2, pad, 0);
         final EditText litres = field(fmt(r.litres, 1), "Литры");
-        final EditText price = field(r.price > 0 ? fmt(r.price, 2)
-                : (car.trips.lastPrice() > 0 ? fmt(car.trips.lastPrice(), 2) : ""), "Цена за литр, ₽");
         form.addView(Ui.label(this, 15, 0xff888888, false, "Литры"));
         form.addView(litres);
-        form.addView(Ui.label(this, 15, 0xff888888, false, "Цена за литр, ₽"));
-        form.addView(price);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Заправка " + date(r.time, "d MMM HH:mm"))
                 .setView(form)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    car.trips.updateRefuel(r, number(litres), number(price));
-                    render();
-                })
+                .setPositiveButton("Сохранить", null)
                 .setNeutralButton("Удалить", (d, w) -> {
                     car.trips.deleteRefuel(r);
                     render();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!car.trips.updateRefuel(r, number(litres))) {
+                litres.setError("Введите объём от 0,1 до " + car.trips.tankLitres() + " л");
+                return;
+            }
+            dialog.dismiss();
+            render();
+        });
     }
 
     private void editTank() {
@@ -246,18 +239,25 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         int pad = Ui.dp(this, 20);
         form.setPadding(pad, pad / 2, pad, 0);
         form.addView(litres);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Объём бака, л")
                 .setView(form)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    float v = number(litres);
-                    if (v >= 20 && v <= 150) {
-                        car.trips.setTankLitres(Math.round(v));
-                    }
-                    render();
-                })
+                .setPositiveButton("Сохранить", null)
                 .setNegativeButton("Отмена", null)
                 .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            float value = number(litres);
+            if (Float.isNaN(value) || Float.isInfinite(value) || value < 20f || value > 150f) {
+                litres.setError("Допустимо от 20 до 150 л");
+                return;
+            }
+            if (!car.trips.setTankLitres(Math.round(value))) {
+                litres.setError("Допустимо от 20 до 150 л");
+                return;
+            }
+            dialog.dismiss();
+            render();
+        });
     }
 
     private EditText field(String value, String hint) {
@@ -270,9 +270,9 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         return e;
     }
 
-    private static float number(EditText e) {
+    private static float number(EditText input) {
         try {
-            return Float.parseFloat(e.getText().toString().trim().replace(',', '.'));
+            return Float.parseFloat(input.getText().toString().trim().replace(',', '.'));
         } catch (NumberFormatException empty) {
             return 0f;
         }

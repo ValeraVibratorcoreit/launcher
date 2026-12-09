@@ -188,14 +188,12 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
             archiveNote(year);
         }
 
-        int perRow = Ui.isPortrait(this) ? 2 : 3;
+        int perRow = Ui.isPortrait(this) ? 2 : 4;
         String[][] tiles = {
                 {num(year.km, 0), "км за год"},
                 {String.valueOf(year.trips), year.trips == 1 ? "поездка" : "поездок"},
                 {duration(year.minutes), "в пути"},
                 {num(year.l100(), 1), "л/100 в среднем"},
-                {year.refuelLitres > 0 ? num(year.refuelLitres, 1) : "—", "литров заправлено"},
-                {year.costKnown ? money(year.cost) : "—", "стоимость топлива"},
         };
         LinearLayout tileRow = null;
         for (int i = 0; i < tiles.length; i++) {
@@ -221,7 +219,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         titleRow.addView(archive);
         months.addView(titleRow, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         months.addView(Ui.label(this, 13, palette.muted, false,
-                "Пробег, поездки, время, средний расход, литры и стоимость заправок."));
+                "Пробег, поездки, время, средний расход и объём заправок."));
         gapIn(months, 8);
 
         int currentMonth = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
@@ -251,7 +249,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
                 + (Float.isNaN(year.avgSpeed()) ? "" : " · " + num(year.avgSpeed(), 0) + " км/ч"));
         totalLine(totals, "Расход", (Float.isNaN(year.l100()) ? "—" : num(year.l100(), 1) + " л/100")
                 + " · " + (year.refuelLitres > 0 ? num(year.refuelLitres, 1) + " л заправлено" : "заправки не учтены"));
-        totalLine(totals, "Стоимость", year.costKnown ? money(year.cost) : "цены не введены");
         gapIn(totals, 10);
         totals.addView(Ui.label(this, 13, palette.muted, false,
                 "1 января прошлый год уходит в архив, текущий начинается с нуля. "
@@ -297,8 +294,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         LinearLayout right = Ui.column(this);
         right.setGravity(Gravity.END);
         right.addView(Ui.label(this, 22, palette.ink, true, num(month.km, 0) + " км"));
-        right.addView(Ui.label(this, 14, month.costKnown ? palette.accent : palette.muted, true,
-                month.costKnown ? money(month.cost) : "—"));
         row.addView(right);
         return row;
     }
@@ -460,7 +455,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         LinearLayout note = card();
         note.addView(Ui.label(this, 20, palette.ink, true, "Поездки и статистика"));
         note.addView(Ui.label(this, 14, palette.muted, false,
-                "Поездки и заправки за " + data.year.year + " — на вкладке «Поездки»; "
+                "Поездки за " + data.year.year + " — на вкладке «Поездки»; "
                         + "месячные итоги — на вкладке «Статистика»."));
         content.addView(note);
     }
@@ -495,7 +490,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         LinearLayout note = card();
         note.addView(Ui.label(this, 20, palette.ink, true, "Поездки и статистика"));
         note.addView(Ui.label(this, 14, palette.muted, false,
-                "Поездки и заправки за " + data.year.year + " — на вкладке «Поездки»; "
+                "Поездки за " + data.year.year + " — на вкладке «Поездки»; "
                         + "месячные итоги — на вкладке «Статистика»."));
         content.addView(note);
     }
@@ -603,13 +598,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         // The rest of the launcher is Russian; force the same decimal comma
         // and thousands separator even when the head unit's locale is English.
         return String.format(new Locale("ru", "RU"), "%,." + digits + "f", value);
-    }
-
-    private static String money(float value) {
-        if (value <= 0f) {
-            return "—";
-        }
-        return String.format(new Locale("ru", "RU"), "%,.0f ₽", value);
     }
 
     private static String duration(long minutes) {

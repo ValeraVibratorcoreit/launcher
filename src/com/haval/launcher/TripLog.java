@@ -2,12 +2,14 @@ package com.haval.launcher;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -21,8 +23,7 @@ import java.util.List;
  *
  * <p>A refuel is a rise of the fuel level by {@link #REFUEL_PCT} points or
  * more against the last settled level, seen while standing. The litres are
- * estimated from the tank size; the person can correct them and add the price
- * in the journal, which gives the money per kilometre.
+ * estimated from the tank size and can be corrected in the journal.
  */
 public final class TripLog implements CarRepository.Listener {
 
@@ -68,16 +69,18 @@ public final class TripLog implements CarRepository.Listener {
         /** Litres: estimated from the tank size until the person enters the real figure. */
         public float litres;
         public boolean litresExact;
-        /** Price per litre; 0 = not entered. */
-        public float price;
-
-        public float total() {
-            return price > 0 ? price * litres : 0f;
-        }
+        /** Opaque fields retained for forward/backward-compatible storage. */
+        private final JSONObject extra = new JSONObject();
 
         JSONObject json() throws Exception {
-            return new JSONObject().put("t", time).put("o", odo).put("f", fromPct)
-                    .put("to", toPct).put("l", litres).put("lx", litresExact).put("p", price);
+            JSONObject out = new JSONObject();
+            Iterator<String> keys = extra.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                out.put(key, extra.get(key));
+            }
+            return out.put("t", time).put("o", odo).put("f", fromPct)
+                    .put("to", toPct).put("l", litres).put("lx", litresExact);
         }
 
         static Refuel from(JSONObject o) {
@@ -88,7 +91,19 @@ public final class TripLog implements CarRepository.Listener {
             r.toPct = (float) o.optDouble("to", 0);
             r.litres = (float) o.optDouble("l", 0);
             r.litresExact = o.optBoolean("lx", false);
-            r.price = (float) o.optDouble("p", 0);
+            Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (!"t".equals(key) && !"o".equals(key) && !"f".equals(key)
+                        && !"to".equals(key) && !"l".equals(key) && !"lx".equals(key)) {
+                    try {
+                        r.extra.put(key, o.get(key));
+                    } catch (Exception malformedExtra) {
+                        Log.w("HavalLauncher", "skip malformed refuel extra " + key,
+                                malformedExtra);
+                    }
+                }
+            }
             return r;
         }
     }
@@ -185,8 +200,22 @@ public final class TripLog implements CarRepository.Listener {
         return prefs.getInt(KEY_TANK, TANK_LITRES);
     }
 
-    public void setTankLitres(int litres) {
+    public boolean setTankLitres(int litres) {
+        if (litres < 20 || litres > 150) {
+            return false;
+        }
         prefs.edit().putInt(KEY_TANK, litres).apply();
+        boolean recalculated = false;
+        for (Refuel refuel : refuels) {
+            if (!refuel.litresExact) {
+                refuel.litres = estimateLitres(refuel);
+                recalculated = true;
+            }
+        }
+        if (recalculated) {
+            save();
+        }
+        return true;
     }
 
     // ---- data access (main thread) -----------------------------------------
@@ -212,28 +241,20 @@ public final class TripLog implements CarRepository.Listener {
         listeners.remove(l);
     }
 
-    public void updateRefuel(Refuel r, float litres, float price) {
-        if (litres > 0) {
-            r.litres = litres;
-            r.litresExact = true;
+    public boolean updateRefuel(Refuel refuel, float litres) {
+        if (refuel == null || litres < 0.1f || Float.isNaN(litres)
+                || Float.isInfinite(litres) || litres > tankLitres()) {
+            return false;
         }
-        r.price = Math.max(0f, price);
+        refuel.litres = litres;
+        refuel.litresExact = true;
         save();
+        return true;
     }
 
-    public void deleteRefuel(Refuel r) {
-        refuels.remove(r);
+    public void deleteRefuel(Refuel refuel) {
+        refuels.remove(refuel);
         save();
-    }
-
-    /** Last entered price per litre, 0 if none. */
-    public float lastPrice() {
-        for (Refuel r : refuels) {
-            if (r.price > 0) {
-                return r.price;
-            }
-        }
-        return 0f;
     }
 
     /** The last {@code count} weeks, oldest first, this week last. */
@@ -289,35 +310,6 @@ public final class TripLog implements CarRepository.Listener {
             }
         }
         return km > 1f ? litres * 100f / km : Float.NaN;
-    }
-
-    /** Fuel money per km from the latest price and recent consumption; NaN if unknown. */
-    public float costPerKm() {
-        float price = lastPrice();
-        float l100 = l100(30);
-        if (price <= 0 || Float.isNaN(l100)) {
-            l100 = car.car.state().avgFuel;
-        }
-        if (price <= 0 || Float.isNaN(l100)) {
-            return Float.NaN;
-        }
-        return price * l100 / 100f;
-    }
-
-    /** Money spent on fuel this calendar month (priced refuels only). */
-    public float monthSpend() {
-        Calendar c = Calendar.getInstance();
-        c.set(Calendar.DAY_OF_MONTH, 1);
-        c.set(Calendar.HOUR_OF_DAY, 0);
-        c.set(Calendar.MINUTE, 0);
-        c.set(Calendar.SECOND, 0);
-        float sum = 0f;
-        for (Refuel r : refuels) {
-            if (r.time >= c.getTimeInMillis()) {
-                sum += r.total();
-            }
-        }
-        return sum;
     }
 
     public float kmSince(long since) {
@@ -425,7 +417,6 @@ public final class TripLog implements CarRepository.Listener {
             r.fromPct = fuelBase;
             r.toPct = fuel;
             r.litres = estimateLitres(r);
-            r.price = lastPrice();
             refuels.add(0, r);
             while (refuels.size() > MAX_REFUELS) {
                 refuels.remove(refuels.size() - 1);
@@ -434,7 +425,7 @@ public final class TripLog implements CarRepository.Listener {
             fuelBase = fuel;
             save();
             car.post(new Car.Event("refuel", "Заправка: +" + Math.round(fuel - r.fromPct) + " %",
-                    "≈ " + Math.round(r.litres) + " л · цену можно указать в журнале поездок",
+                    "≈ " + Math.round(r.litres) + " л",
                     Car.Event.INFO, false));
         }
     }

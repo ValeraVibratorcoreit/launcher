@@ -47,9 +47,7 @@ final class TripArchive {
         float litres;
         float kmWithFuel;
         float refuelLitres;
-        float cost;
         int refuels;
-        boolean costKnown;
 
         Month(int month) {
             this.month = month;
@@ -74,9 +72,7 @@ final class TripArchive {
         float litres;
         float kmWithFuel;
         float refuelLitres;
-        float cost;
         int refuels;
-        boolean costKnown;
 
         Year(int year, boolean archived) {
             this.year = year;
@@ -119,13 +115,6 @@ final class TripArchive {
             m.refuelLitres += refuel.litres;
             refuels++;
             refuelLitres += refuel.litres;
-            if (refuel.price > 0) {
-                float total = refuel.total();
-                m.cost += total;
-                m.costKnown = true;
-                cost += total;
-                costKnown = true;
-            }
         }
 
         float l100() {
