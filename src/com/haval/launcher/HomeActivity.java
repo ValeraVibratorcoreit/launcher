@@ -1977,6 +1977,16 @@ public final class HomeActivity extends Activity
     }
 
     private void applyCar(CarState state) {
+        // Auto mode follows the car's day/night signal. The palette is chosen
+        // when the activity is created, so rebuild once when that resolved
+        // theme changes; otherwise the screensaver would dim while the home
+        // cards kept their previous colors.
+        String themeSignature = themeStore.selectedId() + "/" + themeStore.accentOverride();
+        if (!themeSignature.equals(appliedThemeSig)
+                || !themeStore.resolve(state).id.equals(palette.id)) {
+            recreate();
+            return;
+        }
         tempOutsideView.setText(fmt(state.outsideTempC, 0, "°"));
         tempInsideView.setText(fmt(state.insideTempC, 0, "°"));
 

@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Пакет** | `com.haval.launcher` |
-| **Версия** | `versionCode 7` / `versionName 0.2.5` |
+| **Версия** | `versionCode 15` / `versionName 0.2.6` |
 | **min / target SDK** | 28 / 34 |
 | **Зависимости** | нет (чистый `android.*`, UI программно, без androidx/Gradle) |
 

@@ -45,8 +45,11 @@ public final class ThemeStore {
             this.line = Color.parseColor(line);
             this.ink = Color.parseColor(ink);
             this.muted = Color.parseColor(muted);
-            this.accent = Color.parseColor(accent);
             this.light = light;
+            int rawAccent = Color.parseColor(accent);
+            this.accent = light
+                    ? ensureReadableAccent(rawAccent, this.ink, this.bg, this.card)
+                    : rawAccent;
         }
 
         Palette withAccent(int override) {
@@ -57,6 +60,50 @@ public final class ThemeStore {
 
         private static String hex(int color) {
             return String.format("#%06X", 0xFFFFFF & color);
+        }
+
+        /** Keep accent labels and strokes legible on both light theme surfaces. */
+        private static int ensureReadableAccent(int accent, int ink, int... surfaces) {
+            if (contrastAgainstAll(accent, surfaces) >= 4.5) {
+                return accent;
+            }
+            for (int step = 1; step <= 100; step++) {
+                float amount = step / 100f;
+                int candidate = Color.rgb(
+                        Math.round(Color.red(accent) * (1f - amount)
+                                + Color.red(ink) * amount),
+                        Math.round(Color.green(accent) * (1f - amount)
+                                + Color.green(ink) * amount),
+                        Math.round(Color.blue(accent) * (1f - amount)
+                                + Color.blue(ink) * amount));
+                if (contrastAgainstAll(candidate, surfaces) >= 4.5) {
+                    return candidate;
+                }
+            }
+            return ink;
+        }
+
+        private static double contrastAgainstAll(int color, int[] surfaces) {
+            double least = Double.MAX_VALUE;
+            for (int surface : surfaces) {
+                double a = luminance(color);
+                double b = luminance(surface);
+                double ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+                least = Math.min(least, ratio);
+            }
+            return least;
+        }
+
+        private static double luminance(int color) {
+            double r = linear(Color.red(color) / 255.0);
+            double g = linear(Color.green(color) / 255.0);
+            double b = linear(Color.blue(color) / 255.0);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+
+        private static double linear(double channel) {
+            return channel <= 0.04045 ? channel / 12.92
+                    : Math.pow((channel + 0.055) / 1.055, 2.4);
         }
     }
 
