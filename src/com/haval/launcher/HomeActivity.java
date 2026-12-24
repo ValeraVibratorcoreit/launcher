@@ -1437,6 +1437,7 @@ public final class HomeActivity extends Activity
 
     private View buildTripCard() {
         LinearLayout card = card();
+        card.setPadding(dp(10), dp(8), dp(10), dp(8));
         LinearLayout titleRow = Ui.row(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(Ui.badge(this, R.drawable.ic_route, 0xff008f79));
@@ -1463,15 +1464,17 @@ public final class HomeActivity extends Activity
         fuelTank.setAccent(accent);
         fuel.addView(fuelTank, new LinearLayout.LayoutParams(dp(23), dp(37)));
         fuel.addView(spacerH(dp(6)));
-        fuelTankPctView = text(16, ink, true);
+        fuelTankPctView = text(23, ink, true);
+        fuelTankPctView.setIncludeFontPadding(false);
         fuel.addView(fuelTankPctView, Ui.wrap());
         fuel.addView(spacerH(dp(6)));
-        fuelLabelView = text(16, ink, true);
+        fuelLabelView = text(23, ink, true);
         fuelLabelView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        fuelLabelView.setSingleLine(true);
-        fuelLabelView.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(16), 1,
+        fuelLabelView.setMaxLines(1);
+        fuelLabelView.setIncludeFontPadding(false);
+        fuelLabelView.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(23), 1,
                 android.util.TypedValue.COMPLEX_UNIT_PX);
-        fuel.addView(fuelLabelView, new LinearLayout.LayoutParams(0, dp(30), 1));
+        fuel.addView(fuelLabelView, new LinearLayout.LayoutParams(0, dp(34), 1));
         card.addView(fuel, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
     }
@@ -2127,7 +2130,7 @@ public final class HomeActivity extends Activity
             lastWeather = data;
             weatherTempView.setText(fmt(data.temp, 0, "°"));
             weatherGlyphView.setVisibility(data.code < 0 ? View.GONE : View.VISIBLE);
-            weatherGlyphView.setText(WeatherService.glyph(data.code));
+            weatherGlyphView.setText(data.currentGlyph());
             String desc = WeatherService.describe(data.code);
             if (!Float.isNaN(data.apparent) && desc.length() <= 13) {
                 desc += "\nощущается " + fmt(data.apparent, 0, "°");
@@ -2214,15 +2217,15 @@ public final class HomeActivity extends Activity
     private TextView bigStat(LinearLayout parent, String label) {
         LinearLayout tile = Ui.column(this);
         tile.setGravity(Gravity.CENTER);
-        TextView value = text(24, ink, true);
-        value.setGravity(Gravity.CENTER);
+        TextView value = text(44, ink, true);
         value.setText("—");
-        value.setSingleLine(true);
+        value.setMaxLines(1);
         value.setIncludeFontPadding(false);
-        value.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(24), 1,
+        value.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(44), 1,
                 android.util.TypedValue.COMPLEX_UNIT_PX);
         value.setPadding(dp(2), 0, dp(2), 0);
-        tile.addView(value, Ui.matchW(dp(31)));
+        value.setGravity(Gravity.CENTER);
+        tile.addView(value, Ui.matchW(dp(52)));
         tile.addView(Ui.label(this, 13, muted, false, label), Ui.wrap());
         parent.addView(tile, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -20,6 +20,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -80,6 +83,29 @@ public final class WeatherService {
         public int code = -1;
         public float wind = Float.NaN;
         public String place = "";
+        private ZoneId zone = ZoneId.systemDefault();
+        private final List<LocalDateTime> sunrises = new ArrayList<>();
+        private final List<LocalDateTime> sunsets = new ArrayList<>();
+
+        boolean isNight(LocalDateTime now) {
+            for (int i = 0; i < sunrises.size(); i++) {
+                LocalDateTime rise = sunrises.get(i);
+                if (rise.toLocalDate().equals(now.toLocalDate())) {
+                    return now.isBefore(rise) || !now.isBefore(sunsets.get(i));
+                }
+            }
+            // Older cached forecasts have no solar times.
+            return now.getHour() < 7 || now.getHour() >= 19;
+        }
+
+        boolean isNight() {
+            return isNight(LocalDateTime.now(zone));
+        }
+
+        String currentGlyph() {
+            return glyph(code, isNight());
+        }
+
         public final List<Hour> hours = new ArrayList<Hour>();
         public final List<Day> days = new ArrayList<Day>();
     }
@@ -94,6 +120,19 @@ public final class WeatherService {
     private final ScheduledExecutorService executor =
             Executors.newSingleThreadScheduledExecutor();
     private volatile Listener listener;
+    private WeatherData displayed;
+    private boolean night;
+    private final Runnable checkDaylight = new Runnable() {
+        @Override public void run() {
+            if (listener == null || displayed == null) return;
+            boolean now = displayed.isNight();
+            if (now != night) {
+                night = now;
+                listener.onWeather(displayed);
+            }
+            main.postDelayed(this, 60_000L);
+        }
+    };
 
     public WeatherService(Context context) {
         this.context = context.getApplicationContext();
@@ -116,6 +155,8 @@ public final class WeatherService {
 
     public void stop() {
         listener = null;
+        main.removeCallbacks(checkDaylight);
+        displayed = null;
     }
 
     private void fetch() {
@@ -126,7 +167,7 @@ public final class WeatherService {
                     "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
                             + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
                             + "&hourly=temperature_2m&forecast_hours=6"
-                            + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
                             + "&forecast_days=7&timezone=auto",
                     latLon[0], latLon[1]);
             String body = get(url);
@@ -369,6 +410,11 @@ public final class WeatherService {
         data.place = place == null ? "" : place;
         try {
             JSONObject root = new JSONObject(json);
+            try {
+                data.zone = ZoneId.of(root.optString("timezone", ""));
+            } catch (DateTimeException ignored) {
+                // Use the head unit's zone when the response has no valid zone.
+            }
             JSONObject current = root.optJSONObject("current");
             if (current != null) {
                 data.temp = (float) current.optDouble("temperature_2m", Double.NaN);
@@ -390,6 +436,22 @@ public final class WeatherService {
             }
             JSONObject daily = root.optJSONObject("daily");
             if (daily != null) {
+                JSONArray rises = daily.optJSONArray("sunrise");
+                JSONArray sets = daily.optJSONArray("sunset");
+                if (rises != null && sets != null) {
+                    for (int i = 0; i < Math.min(rises.length(), sets.length()); i++) {
+                        try {
+                            LocalDateTime rise = LocalDateTime.parse(rises.optString(i, ""));
+                            LocalDateTime set = LocalDateTime.parse(sets.optString(i, ""));
+                            if (rise.isBefore(set) && rise.toLocalDate().equals(set.toLocalDate())) {
+                                data.sunrises.add(rise);
+                                data.sunsets.add(set);
+                            }
+                        } catch (DateTimeException ignored) {
+                            // Missing solar times should not discard the forecast.
+                        }
+                    }
+                }
                 JSONArray dates = daily.optJSONArray("time");
                 JSONArray codes = daily.optJSONArray("weather_code");
                 JSONArray highs = daily.optJSONArray("temperature_2m_max");
@@ -427,6 +489,10 @@ public final class WeatherService {
             public void run() {
                 Listener current = listener;
                 if (current != null) {
+                    displayed = data;
+                    night = data.isNight();
+                    main.removeCallbacks(checkDaylight);
+                    main.postDelayed(checkDaylight, 60_000L);
                     current.onWeather(data);
                 }
             }
@@ -469,15 +535,15 @@ public final class WeatherService {
     }
 
     /** WMO weather code → a single glyph, for compact display without image assets. */
-    public static String glyph(int code) {
+    static String glyph(int code, boolean night) {
         if (code < 0) {
             return "—";
         }
         if (code == 0) {
-            return "☀";
+            return night ? "🌙" : "☀";
         }
         if (code <= 2) {
-            return "⛅";
+            return night ? "🌙" : "⛅";
         }
         if (code == 3) {
             return "☁";
@@ -486,7 +552,7 @@ public final class WeatherService {
             return "🌫";
         }
         if (code <= 57) {
-            return "🌦";
+            return night ? "🌧" : "🌦";
         }
         if (code <= 67) {
             return "🌧";

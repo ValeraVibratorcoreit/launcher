@@ -122,7 +122,7 @@ public final class WeatherActivity extends Activity implements WeatherService.Li
         if (data.place != null && !data.place.isEmpty()) {
             placeView.setText(data.place + " · Open-Meteo");
         }
-        glyphView.setText(WeatherService.glyph(data.code));
+        glyphView.setText(data.currentGlyph());
         tempView.setText(fmt(data.temp, 0) + "°");
         String top = WeatherService.describe(data.code);
         if (!Float.isNaN(data.wind)) {
@@ -163,7 +163,8 @@ public final class WeatherActivity extends Activity implements WeatherService.Li
             rowView.addView(Ui.label(this, 16, palette.ink, true, day.label),
                     new LinearLayout.LayoutParams(Ui.dp(this, 110),
                             ViewGroup.LayoutParams.WRAP_CONTENT));
-            rowView.addView(Ui.label(this, 20, palette.ink, false, WeatherService.glyph(day.code)),
+            rowView.addView(Ui.label(this, 20, palette.ink, false,
+                    WeatherService.glyph(day.code, day == data.days.get(0) && data.isNight())),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             rowView.addView(Ui.label(this, 17, palette.ink, true, fmt(day.max, 0) + "°"));
             rowView.addView(Ui.gap(this, Ui.dp(this, 10)));

@@ -166,7 +166,7 @@ final class ScreensaverView extends FrameLayout {
             return;
         }
         weatherTempView.setText(temp(data.temp));
-        weatherGlyphView.setText(WeatherService.glyph(data.code));
+        weatherGlyphView.setText(data.currentGlyph());
         String description = WeatherService.describe(data.code);
         if (!Float.isNaN(data.apparent)) {
             description += " · ощущается " + temp(data.apparent);
