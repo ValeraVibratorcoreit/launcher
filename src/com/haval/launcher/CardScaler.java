@@ -34,8 +34,12 @@ final class CardScaler extends FrameLayout {
     private int virtualWidth;
     private int virtualHeight;
 
-    CardScaler(Context context) {
+    private final int minWidth, minHeight;
+
+    CardScaler(Context context, int minWidth, int minHeight) {
         super(context);
+        this.minWidth = minWidth;
+        this.minHeight = minHeight;
         setClipChildren(false);
     }
 
@@ -65,6 +69,9 @@ final class CardScaler extends FrameLayout {
         if (!(scale > 0f) || Float.isNaN(scale)) {
             scale = 1f;
         }
+        // A very short or narrow cell still needs room for the controls.
+        // Cap the zoom without changing its aspect ratio or touch mapping.
+        scale = Math.min(scale, Math.min(width / (float) minWidth, height / (float) minHeight));
         virtualWidth = Math.max(1, Math.round(width / scale));
         virtualHeight = Math.max(1, Math.round(height / scale));
         if (getChildCount() > 0) {

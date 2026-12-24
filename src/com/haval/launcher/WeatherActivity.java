@@ -39,7 +39,7 @@ public final class WeatherActivity extends Activity implements WeatherService.Li
 
     private View build() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(palette.bg);
+        scroll.setBackground(new Wallpaper(palette));
         LinearLayout root = Ui.column(this);
         int pad = Ui.dp(this, 20);
         root.setPadding(pad, pad, pad, pad);
@@ -176,7 +176,7 @@ public final class WeatherActivity extends Activity implements WeatherService.Li
 
     private LinearLayout card() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(palette.card, Ui.dp(this, 22), Ui.dp(this, 1), palette.line));
+        card.setBackground(Ui.surface(this, palette, 22));
         int pad = Ui.dp(this, 20);
         card.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 18));
         card.setLayoutParams(Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));

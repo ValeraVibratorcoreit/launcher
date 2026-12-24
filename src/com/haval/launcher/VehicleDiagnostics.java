@@ -5,11 +5,10 @@ import java.util.List;
 
 final class VehicleDiagnostics {
     private static final String BRAKE_PEDAL = "car.basic.brake_pedal";
-    private static final String HVAC_WHEEL_HEAT = "car.hvac.steer_wheel_heat_enable";
-    static final List<String> EXTRA_TOPICS = Arrays.asList(BRAKE_PEDAL, HVAC_WHEEL_HEAT);
+    static final List<String> EXTRA_TOPICS = Arrays.asList(BRAKE_PEDAL);
 
     private static final List<String> TRACE_TOPICS = Arrays.asList(
-            CarRepository.WHEEL_HEAT, BRAKE_PEDAL, HVAC_WHEEL_HEAT,
+            BRAKE_PEDAL,
             CarRepository.DOOR_LOCK_STATUS, CarRepository.LOW_BEAM,
             CarRepository.HIGH_BEAM, CarRepository.LEFT_TURN, CarRepository.RIGHT_TURN,
             CarRepository.HAZARD, WheelKeys.TOPIC);

@@ -31,6 +31,7 @@ import java.util.Locale;
  */
 public final class CarHealth implements CarRepository.Listener {
 
+    static final float LOW_RESTING_VOLTS = 12.2f;
     static final float LEAK_BAR = 0.15f;
     private static final long REMIND_MS = 20 * 3_600_000L;
     private static final long SUMMARY_DELAY_MS = 12_000L;
@@ -116,7 +117,8 @@ public final class CarHealth implements CarRepository.Listener {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.optJSONObject(i);
                 if (o != null) {
-                    out.add((float) o.optDouble("v"));
+                    float v = (float) o.optDouble("v");
+                    if (Float.isFinite(v) && v > 5f && v < 13.2f) out.add(v);
                 }
             }
         }
@@ -134,8 +136,9 @@ public final class CarHealth implements CarRepository.Listener {
             JSONObject d = days.optJSONObject(i);
             JSONArray p = d == null ? null : d.optJSONArray("p");
             if (p != null && p.length() == 4) {
-                out.add(new float[] {i, (float) p.optDouble(0), (float) p.optDouble(1),
-                        (float) p.optDouble(2), (float) p.optDouble(3)});
+                float[] bars = {(float) p.optDouble(0), (float) p.optDouble(1),
+                        (float) p.optDouble(2), (float) p.optDouble(3)};
+                if (allValid(bars)) out.add(new float[]{i, bars[0], bars[1], bars[2], bars[3]});
             }
         }
         return out;
@@ -312,7 +315,7 @@ public final class CarHealth implements CarRepository.Listener {
             return null;
         }
         float recent = median(volts.subList(volts.size() - 5, volts.size()));
-        if (recent < 12.2f) {
+        if (recent < LOW_RESTING_VOLTS) {
             return String.format(Locale.getDefault(),
                     "Перед запуском в среднем %.1f В — зарядите или проверьте АКБ", recent);
         }

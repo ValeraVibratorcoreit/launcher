@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -21,13 +22,13 @@ import java.util.Map;
  * {@link LayoutStore.Layout}. In edit mode the board takes all touches:
  *
  * <ul>
- *   <li>drag a card to move it — it follows the finger, a ghost shows the
+ *   <li>hold a card, then drag to move it — it follows the finger, a ghost shows the
  *       snapped target (green = fits, amber = swaps with a same-size card,
  *       red = overlaps, will spring back);</li>
  *   <li>drag the round handle in its bottom-right corner to resize — the card
  *       re-lays out live, so its content is previewed at the new size;</li>
  *   <li>tap the × in its top-right corner to hide it;</li>
- *   <li>drag empty grid space to scroll the board.</li>
+ *   <li>swipe over a card or the empty grid to scroll the board.</li>
  * </ul>
  *
  * <p>The board is vertically scrollable: {@link LayoutStore.Layout#rows} grows
@@ -72,10 +73,11 @@ public final class BoardLayout extends ViewGroup {
     private float cellHeightPx;
 
     // Current gesture.
-    private static final int NONE = 0, MOVE = 1, RESIZE = 2, CLOSE = 3, SCROLL = 4;
+    private static final int NONE = 0, MOVE = 1, RESIZE = 2, CLOSE = 3, SCROLL = 4, PENDING = 5;
     private int mode = NONE;
     private String dragId;
     private float downX, downY;
+    private boolean dragStarted;
     private LayoutStore.Cell target;
     private int targetState; // 0 ok, 1 swap, 2 blocked
     // Size the resize gesture started from. The card is re-laid out live, so the
@@ -96,6 +98,19 @@ public final class BoardLayout extends ViewGroup {
     private boolean scrollDragging;
     private float lastTouchX, lastTouchY;
     private boolean autoScrolling;
+
+    private final Runnable pickUp = () -> {
+        if (!editing || mode != PENDING || dragId == null) return;
+        View card = cards.get(dragId);
+        mode = MOVE;
+        endVelocity();
+        target = layout.cells.get(dragId).copy();
+        targetState = 0;
+        card.bringToFront();
+        card.animate().scaleX(1.02f).scaleY(1.02f).setDuration(120);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        invalidate();
+    };
 
     private final Runnable flingStep = new Runnable() {
         @Override
@@ -180,6 +195,7 @@ public final class BoardLayout extends ViewGroup {
     }
 
     public void setLayout(LayoutStore.Layout layout) {
+        cancelInteraction();
         this.layout = layout;
         ensureRows();
         applyVisibility();
@@ -194,15 +210,23 @@ public final class BoardLayout extends ViewGroup {
         return layout;
     }
 
-    public void setEditing(boolean on) {
-        editing = on;
+    private void cancelInteraction() {
+        removeCallbacks(pickUp);
+        if (dragId != null) endGesture(0, 0, true);
         mode = NONE;
-        dragId = null;
-        target = null;
-        pushPlan = null;
-        autoScrolling = false;
-        removeCallbacks(autoScrollStep);
+        endVelocity();
+        scrollDragging = false;
         stopFling();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelInteraction();
+        super.onDetachedFromWindow();
+    }
+
+    public void setEditing(boolean on) {
+        cancelInteraction();
+        editing = on;
         // Entering: reserve blank rows to drop cards into. Leaving: trim the
         // board back to the last used row so the home screen has no dead space.
         ensureRows();
@@ -525,7 +549,7 @@ public final class BoardLayout extends ViewGroup {
         postOnAnimation(flingStep);
     }
 
-    /** Non-editor scrolling: vertical drag over the grid with a fling on release. */
+    /** Vertical drag over the grid with a fling on release, shared by both modes. */
     private boolean scrollTouch(MotionEvent ev) {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -545,8 +569,8 @@ public final class BoardLayout extends ViewGroup {
                         return true;
                     }
                     scrollDragging = true;
-                    // Start panning from the slop point so the grid does not jump.
-                    scrollDownY = ev.getY();
+                    // Keep the part of the first move beyond the touch slop.
+                    scrollDownY += Math.copySign(touchSlop, dy);
                     scrollStartScroll = getScrollY();
                 }
                 scrollToClamped(scrollStartScroll - Math.round(ev.getY() - scrollDownY));
@@ -702,7 +726,7 @@ public final class BoardLayout extends ViewGroup {
             canvas.drawLine(cx - x, cy - x, cx + x, cy + x, handleInk);
             canvas.drawLine(cx - x, cy + x, cx + x, cy - x, handleInk);
         }
-        if (target != null && mode != NONE && mode != CLOSE && mode != SCROLL) {
+        if (target != null && (mode == MOVE || mode == RESIZE)) {
             int color = targetState == 0 ? Color.parseColor("#5fd38a")
                     : targetState == 1 ? Color.parseColor("#ffb84d") : Color.parseColor("#ff5a5a");
             ghost.setColor(color);
@@ -768,79 +792,79 @@ public final class BoardLayout extends ViewGroup {
         float y = ev.getY();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                stopFling();
+                scrollTouch(ev);
                 lastTouchX = x;
                 lastTouchY = y;
-                if (startGesture(x, y + getScrollY())) {
-                    return true;
-                }
-                // Empty grid: drag to scroll while staying in the editor. No
-                // card was grabbed, so this can never conflict with move/resize.
-                mode = SCROLL;
-                scrollDownY = y;
-                scrollStartScroll = getScrollY();
+                dragStarted = false;
+                startGesture(x, y + getScrollY());
                 return true;
             case MotionEvent.ACTION_MOVE:
                 lastTouchX = x;
                 lastTouchY = y;
-                if (mode == SCROLL) {
-                    scrollToClamped(scrollStartScroll - Math.round(y - scrollDownY));
-                    return true;
+                // Small finger jitter near the edge must not start auto-scroll.
+                if (mode != SCROLL && !dragStarted) {
+                    float dx = x - scrollDownX, dy = y - scrollDownY;
+                    if (dx * dx + dy * dy <= touchSlop * touchSlop) return true;
+                    dragStarted = true;
                 }
-                trackGesture(x, y);
-                maybeAutoScroll();
+                if (mode == PENDING || mode == CLOSE) {
+                    // Once the finger moves, even a pause mid-swipe cannot grab a card.
+                    removeCallbacks(pickUp);
+                    mode = SCROLL;
+                    dragId = null;
+                    invalidate();
+                }
+                if (mode == SCROLL) return scrollTouch(ev);
+                if (mode == MOVE || mode == RESIZE) {
+                    trackGesture(x, y);
+                    maybeAutoScroll();
+                }
                 return true;
             case MotionEvent.ACTION_UP:
-                if (mode == SCROLL) {
-                    mode = NONE;
-                    return true;
-                }
-                endGesture(x, y, false);
-                return true;
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(pickUp);
                 if (mode == SCROLL) {
                     mode = NONE;
-                    return true;
+                    return scrollTouch(ev);
                 }
-                endGesture(x, y, true);
+                endVelocity();
+                endGesture(x, y, ev.getActionMasked() == MotionEvent.ACTION_CANCEL);
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                cancelInteraction();
                 return true;
             default:
                 return true;
         }
     }
 
-    private boolean startGesture(float x, float y) {
-        float hr = Ui.dp(getContext(), 24);
-        float grab = hr * 2.2f; // generous touch zones for a car screen
+    private void startGesture(float x, float y) {
+        float radius = Ui.dp(getContext(), 24);
+        mode = SCROLL;
         for (Map.Entry<String, View> e : cards.entrySet()) {
             View v = e.getValue();
-            if (v.getVisibility() == GONE) {
-                continue;
-            }
-            if (x < v.getLeft() || x > v.getRight() || y < v.getTop() || y > v.getBottom()) {
-                continue;
-            }
+            if (v.getVisibility() != VISIBLE || x < v.getLeft() || x > v.getRight()
+                    || y < v.getTop() || y > v.getBottom()) continue;
             dragId = e.getKey();
             downX = x;
             downY = y;
-            if (x > v.getRight() - grab && y < v.getTop() + grab) {
+            float dx = x - (v.getRight() - radius * 1.1f);
+            float top = y - (v.getTop() + radius * 1.1f);
+            float bottom = y - (v.getBottom() - radius * 1.1f);
+            if (dx * dx + top * top <= radius * radius) {
                 mode = CLOSE;
-            } else if (x > v.getRight() - grab && y > v.getBottom() - grab) {
+            } else if (dx * dx + bottom * bottom <= radius * radius) {
                 mode = RESIZE;
+                endVelocity();
                 LayoutStore.Cell origin = layout.cells.get(dragId);
                 resizeStartW = origin.w;
                 resizeStartH = origin.h;
             } else {
-                mode = MOVE;
-                v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(120);
-                v.bringToFront();
+                mode = PENDING;
+                postDelayed(pickUp, ViewConfiguration.getLongPressTimeout());
             }
-            target = layout.cells.get(dragId).copy();
-            targetState = 0;
-            invalidate();
-            return true;
+            return;
         }
-        return false;
     }
 
     private void trackGesture(float x, float y) {
@@ -1122,7 +1146,13 @@ public final class BoardLayout extends ViewGroup {
                     .setInterpolator(new android.view.animation.DecelerateInterpolator())
                     .setUpdateListener(a -> invalidate());
         } else if (mode == RESIZE) {
-            edited();
+            if (cancelled) {
+                cur.w = resizeStartW;
+                cur.h = resizeStartH;
+                requestLayout();
+            } else if (cur.w != resizeStartW || cur.h != resizeStartH) {
+                edited();
+            }
         }
         mode = NONE;
         dragId = null;

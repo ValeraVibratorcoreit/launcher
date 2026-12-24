@@ -20,7 +20,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
     /** GWM_DoorLockSts; int 0..3 (0 locked, 1 unlocked, 2 driver door, 3 invalid). */
     public static final String DOOR_LOCK_STATUS = "car.basic.door_lock_status";
     public static final String SEAT_BELT = "car.basic.seat_belt_warning";
-    public static final String WHEEL_HEAT = "car.basic.steer_wheel_heating_enable";
     public static final String TPMS_STATUS = "car.basic.tpms_status";
     public static final String BATTERY_VOLTAGE = "car.basic.battery_voltage";
     public static final String COOLANT_TEMP = "car.basic.coolant_temp";
@@ -50,7 +49,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
 
     public static final List<String> TOPICS = Arrays.asList(
             DOOR_STATUS, DOOR_LOCK_STATUS, SEAT_BELT,
-            WHEEL_HEAT,
             TPMS_STATUS, BATTERY_VOLTAGE, COOLANT_TEMP,
             FUEL_PERCENT, RANGE_KM, ODOMETER, OUTSIDE_TEMP, INSIDE_TEMP,
             TRIP_DISTANCE, TRIP_DRIVETIME, TRIP_AVG_SPEED, TRIP_AVG_FUEL, AVG_FUEL,
@@ -109,9 +107,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
             applyDoorLock(value);
         } else if (SEAT_BELT.equals(id)) {
             applyBelts(value);
-        } else if (WHEEL_HEAT.equals(id)) {
-            float status = Parsing.firstFloat(value, -1f);
-            state.wheelHeat = status == 0f || status == 1f ? (int) status : -1;
         } else if (TPMS_STATUS.equals(id)) {
             applyTpms(value);
         } else if (BATTERY_VOLTAGE.equals(id)) {

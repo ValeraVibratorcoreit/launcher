@@ -73,13 +73,14 @@ public final class RadioScaleView extends View {
         if (w == 0 || h == 0) {
             return;
         }
-        float pad = h * 0.3f;
+        float unit = Math.min(Ui.dp(getContext(), 46), Math.min(h, w / 5f));
+        float pad = unit * .46f;
         float left = pad;
         float right = w - pad;
-        float labelSize = h * 0.3f;
+        float labelSize = unit * 0.3f;
         float baseY = h - labelSize - h * 0.12f;
-        float waveMid = baseY - h * 0.28f;
-        float amp = h * 0.2f;
+        float waveMid = baseY * .40f;
+        float amp = baseY * .28f;
 
         // Ruler: minor tick every 1 MHz / 50 kHz, major + label every 4 MHz / 200 kHz.
         float step = am() ? 50f : 1000f;
@@ -92,7 +93,7 @@ public final class RadioScaleView extends View {
             float x = xOf(f, left, right);
             boolean major = index % majorEvery == 0;
             tick.setColor(major ? muted : line);
-            tick.setStrokeWidth(major ? h * 0.045f : h * 0.03f);
+            tick.setStrokeWidth(major ? unit * 0.045f : unit * 0.03f);
             float len = major ? h * 0.2f : h * 0.11f;
             canvas.drawLine(x, baseY - len, x, baseY, tick);
             if (major) {
@@ -107,7 +108,7 @@ public final class RadioScaleView extends View {
         for (RadioController.Preset preset : presets) {
             if (preset.freqKhz >= min() && preset.freqKhz <= max()) {
                 canvas.drawCircle(xOf(preset.freqKhz, left, right), baseY + h * 0.06f,
-                        h * 0.035f, tick);
+                        unit * 0.035f, tick);
             }
         }
 
@@ -115,10 +116,10 @@ public final class RadioScaleView extends View {
         boolean tuned = freqKhz >= min() && freqKhz <= max();
         float nx = tuned ? xOf(freqKhz, left, right) : -1f;
         float spread = (right - left) * 0.16f;
-        float period = h * 0.55f;
+        float period = unit * 0.55f;
         path.reset();
         for (float x = left; x <= right; x += 2f) {
-            float env = 0.12f;
+            float env = 0.24f;
             if (tuned) {
                 float d = (x - nx) / spread;
                 env = 0.12f + 0.88f * (float) Math.exp(-d * d);
@@ -131,14 +132,14 @@ public final class RadioScaleView extends View {
             }
         }
         wave.setColor(Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)));
-        wave.setStrokeWidth(h * 0.05f);
+        wave.setStrokeWidth(unit * 0.05f);
         canvas.drawPath(path, wave);
 
         if (tuned) {
             needle.setColor(accent);
-            needle.setStrokeWidth(h * 0.07f);
+            needle.setStrokeWidth(unit * 0.07f);
             canvas.drawLine(nx, h * 0.04f, nx, baseY + h * 0.04f, needle);
-            canvas.drawCircle(nx, h * 0.06f, h * 0.07f, needle);
+            canvas.drawCircle(nx, h * 0.06f, unit * 0.07f, needle);
         }
     }
 

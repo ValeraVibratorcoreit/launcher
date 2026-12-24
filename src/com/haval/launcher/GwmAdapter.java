@@ -224,15 +224,8 @@ public final class GwmAdapter {
                 return false;
             }
             reply.readException();
-            int result = reply.readInt();
-            if (CarRepository.WHEEL_HEAT.equals(id)) {
-                EventJournal.record("климат", "Ответ Binder для обогрева руля: " + result);
-            }
-            return result == 1;
+            return reply.readInt() == 1;
         } catch (Exception writeFailed) {
-            if (CarRepository.WHEEL_HEAT.equals(id)) {
-                EventJournal.record("климат", "Ошибка Binder: " + writeFailed.getClass().getSimpleName());
-            }
             Log.w(TAG, "setData failed for " + id + ": " + writeFailed);
             return false;
         } finally {

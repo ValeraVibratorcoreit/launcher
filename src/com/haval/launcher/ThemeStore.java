@@ -117,9 +117,9 @@ public final class ThemeStore {
         THEMES.put("sport", new Palette("sport", "Спорт",
                 "#120e0e", "#1e1515", "#241a1a", "#2c1f1f", "#f6ecec", "#a98d8d", "#ff4d4d", false));
         THEMES.put("arctic", new Palette("arctic", "Арктика",
-                "#eef2f6", "#ffffff", "#e7edf3", "#dbe1e8", "#10202f", "#5a6b7d", "#2d8fff", true));
+                "#e9f1fc", "#ffffff", "#e8eef8", "#cdd8e9", "#101d34", "#4b5c77", "#0066d6", true));
         THEMES.put("midnight", new Palette("midnight", "Полночь",
-                "#07090c", "#121821", "#18202b", "#1d2632", "#eef2f6", "#8d9aab", "#5ab0ff", false));
+                "#070c1e", "#161e32", "#24314b", "#374460", "#f7f9ff", "#adbad2", "#64b7ff", false));
         THEMES.put("forest", new Palette("forest", "Лес",
                 "#0d140f", "#16211a", "#1c2b20", "#223527", "#eaf4ec", "#93a99b", "#5fcf7a", false));
     }

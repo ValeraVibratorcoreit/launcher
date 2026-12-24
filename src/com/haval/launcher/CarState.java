@@ -30,8 +30,6 @@ public final class CarState {
     public volatile int doorLockSts = -1;
     public volatile boolean doorLockKnown;
 
-    public volatile int wheelHeat = -1;
-
     // Front seat belts, unbuckled warning: driver, passenger.
     // true = occupant seated but belt not fastened.
     public final boolean[] beltUnbuckled = new boolean[2];

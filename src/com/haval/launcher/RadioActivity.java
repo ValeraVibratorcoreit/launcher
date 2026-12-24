@@ -41,7 +41,7 @@ public final class RadioActivity extends Activity implements RadioController.Lis
         palette = new ThemeStore(this).resolve(car.car.state());
 
         LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(palette.bg);
+        root.setBackground(new Wallpaper(palette));
         int pad = Ui.dp(this, 18);
         root.setPadding(pad, pad, pad, pad);
 
@@ -177,7 +177,7 @@ public final class RadioActivity extends Activity implements RadioController.Lis
             row.setGravity(Gravity.CENTER_VERTICAL);
             int ph = Ui.dp(this, 16);
             row.setPadding(ph, Ui.dp(this, 12), ph, Ui.dp(this, 12));
-            row.setBackground(Ui.round(palette.card, Ui.dp(this, 16), Ui.dp(this, 1), palette.line));
+            row.setBackground(Ui.surface(this, palette, 16));
             TextView t = Ui.label(this, 20, palette.muted, true, time.format(new java.util.Date(e.time)));
             t.setMinWidth(Ui.dp(this, 80));
             row.addView(t);
