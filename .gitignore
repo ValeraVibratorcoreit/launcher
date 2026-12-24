@@ -1,4 +1,7 @@
 out/
+release-assets/
+README*
+*.py
 debug.keystore
 *.keystore
 __pycache__/
