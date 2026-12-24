@@ -105,15 +105,10 @@ public final class HomeActivity extends Activity
 
     private TextView clockView, dateView, tempOutsideView, tempInsideView;
     private CarPanelView carPanel;
-<<<<<<< Updated upstream
-    private final TextView[] tyrePressure = new TextView[4];
-    private final TextView[] tyreSub = new TextView[4];
-=======
     private final TyreGauge[] tyres = new TyreGauge[4];
     private View dockDone, dockAdd;
     private final android.graphics.Rect dockBounds = new android.graphics.Rect();
     private boolean closingDock;
->>>>>>> Stashed changes
     private TextView driveModeView;
     private TextView batteryView, coolantView, odoView;
     private FuelTankView fuelTank;
@@ -240,9 +235,6 @@ public final class HomeActivity extends Activity
     }
 
     @Override
-<<<<<<< Updated upstream
-    protected void onPause() {
-=======
     protected void onResume() {
         super.onResume();
         if (!uiBroken) {
@@ -259,7 +251,6 @@ public final class HomeActivity extends Activity
     protected void onPause() {
         cancelAutoPair();
         HomeLauncher.setResumed(this, false);
->>>>>>> Stashed changes
         super.onPause();
         if (isChangingConfigurations() || !hadWindowFocus || uiBroken) {
             return;
@@ -311,8 +302,6 @@ public final class HomeActivity extends Activity
             SplitService.cancelPending();
             // A tap means the person is using the screen: do not pull it back.
             HomeFocusGuard.suppressBriefly();
-<<<<<<< Updated upstream
-=======
             parkedSinceMs = SystemClock.elapsedRealtime();
             closingDock = dockEditing && dockView.getGlobalVisibleRect(dockBounds)
                     && !dockBounds.contains((int) event.getRawX(), (int) event.getRawY());
@@ -323,7 +312,6 @@ public final class HomeActivity extends Activity
             if (event.getActionMasked() == MotionEvent.ACTION_UP
                     || event.getActionMasked() == MotionEvent.ACTION_CANCEL) closingDock = false;
             return true;
->>>>>>> Stashed changes
         }
         return super.dispatchTouchEvent(event);
     }
@@ -729,13 +717,6 @@ public final class HomeActivity extends Activity
 
         board = new BoardLayout(this);
         board.setColors(accent, line);
-<<<<<<< Updated upstream
-        board.addCard(LayoutStore.CAR, scaledCard(buildCarCard()));
-        board.addCard(LayoutStore.RADIO, scaledCard(buildRadioCard()));
-        board.addCard(LayoutStore.WEATHER, scaledCard(buildWeatherCard()));
-        board.addCard(LayoutStore.TRIP, scaledCard(buildTripCard()));
-        board.addCard(LayoutStore.DRIVE, scaledCard(buildDriveCard()));
-=======
         board.addCard(LayoutStore.CAR, scaledCard(buildCarCard(), 274, 260));
         board.addCard(LayoutStore.RADIO, scaledCard(buildRadioCard(), 280, 278));
         board.addCard(LayoutStore.WEATHER, scaledCard(buildWeatherCard(), 280, 84));
@@ -743,7 +724,6 @@ public final class HomeActivity extends Activity
         board.addCard(LayoutStore.DRIVE, scaledCard(buildDriveCard(), 350, 155));
         splitCard = new SplitCard(this, palette);
         board.addCard(LayoutStore.SPLIT, scaledCard(splitCard, 320, 218));
->>>>>>> Stashed changes
         board.setLayout(layoutStore.load());
         board.setListener(this);
         root.addView(board, rowParams(0, 1f));
@@ -1058,14 +1038,9 @@ public final class HomeActivity extends Activity
         // blocks. A text summary outside the car was redundant and noisy.
 
         LinearLayout stats = Ui.row(this);
-<<<<<<< Updated upstream
-        batteryView = statTile(stats, "АКБ", false);
-        coolantView = statTile(stats, "Двигатель", false);
-=======
         stats.setBackground(Ui.round(Ui.alpha(soft, 184), dp(16)));
         batteryView = statTile(stats, "АКБ", false);
         coolantView = statTile(stats, "Мотор", false);
->>>>>>> Stashed changes
         odoView = statTile(stats, "Пробег, км", true);
         card.addView(stats, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
@@ -1984,16 +1959,9 @@ public final class HomeActivity extends Activity
         applyLightState(state);
         applyDriveModeCard(state);
 
-<<<<<<< Updated upstream
-        batteryView.setText(fmt(state.batteryVoltage, 1, " В"));
-        boolean lowBattery = !Float.isNaN(state.batteryVoltage) && state.batteryVoltage > 1f
-                && state.batteryVoltage < 11.5f;
-        batteryView.setTextColor(lowBattery ? WARN : ink);
-=======
         boolean hasVoltage = Float.isFinite(state.batteryVoltage) && state.batteryVoltage > 1f;
         batteryView.setText(hasVoltage ? fmt(state.batteryVoltage, 1, " В") : "—");
         batteryView.setTextColor(hasVoltage && state.batteryVoltage < 11.5f ? WARN : ink);
->>>>>>> Stashed changes
         coolantView.setText(fmt(state.coolantTempC, 0, "°C"));
         coolantView.setTextColor(!Float.isNaN(state.coolantTempC)
                 && state.coolantTempC >= 105f ? WARN : ink);
@@ -2228,18 +2196,10 @@ public final class HomeActivity extends Activity
 
     private TextView statTile(LinearLayout parent, String label, boolean last) {
         LinearLayout tile = Ui.column(this);
-<<<<<<< Updated upstream
-        tile.setBackground(Ui.round(soft, dp(14)));
-        int pad = dp(10);
-        tile.setPadding(pad, dp(6), pad, dp(6));
-        tile.addView(Ui.label(this, 15, muted, false, label));
-        TextView value = text(24, ink, true);
-=======
         tile.setPadding(dp(3), dp(5), dp(3), dp(5));
         tile.setGravity(Gravity.CENTER);
         tile.addView(Ui.label(this, 13, muted, false, label), Ui.wrap());
         TextView value = text(19, ink, true);
->>>>>>> Stashed changes
         value.setText("—");
         value.setSingleLine(true);
         tile.addView(value);

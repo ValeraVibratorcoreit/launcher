@@ -213,26 +213,15 @@ public final class TripLog implements CarRepository.Listener {
         listeners.remove(l);
     }
 
-<<<<<<< Updated upstream
-    public void updateRefuel(Refuel r, float litres, float price) {
-        if (litres > 0) {
-            r.litres = litres;
-            r.litresExact = true;
-=======
     public boolean updateRefuel(Refuel refuel, float litres) {
         if (refuel == null || !refuels.contains(refuel) || litres < 0.1f || Float.isNaN(litres)
                 || Float.isInfinite(litres) || litres > tankLitres()) {
             return false;
->>>>>>> Stashed changes
         }
         r.price = Math.max(0f, price);
         save();
     }
 
-<<<<<<< Updated upstream
-    public void deleteRefuel(Refuel r) {
-        refuels.remove(r);
-=======
     public void deleteRefuel(Refuel refuel) {
         if (!refuels.remove(refuel)) return;
         if (refuel == openRefuel) {
@@ -240,7 +229,6 @@ public final class TripLog implements CarRepository.Listener {
             ignoreRefuelUntil = refuel.time + REFUEL_SETTLE_MS;
             openRefuel = null;
         }
->>>>>>> Stashed changes
         save();
     }
 

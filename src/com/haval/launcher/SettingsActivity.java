@@ -905,14 +905,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-<<<<<<< Updated upstream
-        if (requestCode == REQUEST_OVERLAY) {
-            // Permission screen returns no useful result code; onResume finishes it.
-            return;
-        }
-=======
         if (splitCard != null && splitCard.result(requestCode, resultCode, data)) return;
->>>>>>> Stashed changes
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
@@ -932,15 +925,6 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-<<<<<<< Updated upstream
-        // Finish a pending overlay enable once the permission has been granted.
-        if (overlayPending && OverlayService.canStart(this)) {
-            overlayPending = false;
-            enableOverlay();
-        }
-        if (overlayButton != null) {
-            overlayButton.setText(overlayLabel());
-=======
         splitCard.refresh();
         Car.get(this).updates.listen(this::onUpdateChanged);
         if (waitingForInstallPermission) {
@@ -948,7 +932,6 @@ public final class SettingsActivity extends Activity {
             if (getPackageManager().canRequestPackageInstalls()) {
                 installUpdate();
             }
->>>>>>> Stashed changes
         }
         Car.get(this).media.refresh();
     }
