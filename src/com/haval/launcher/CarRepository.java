@@ -48,7 +48,8 @@ public final class CarRepository implements GwmAdapter.TopicListener {
     public static final String DAYNIGHT = "car.light_setting.vehicle.backlight.daynight.state";
 
     public static final List<String> TOPICS = Arrays.asList(
-            DOOR_STATUS, DOOR_LOCK_STATUS, SEAT_BELT, TPMS_STATUS, BATTERY_VOLTAGE, COOLANT_TEMP,
+            DOOR_STATUS, DOOR_LOCK_STATUS, SEAT_BELT,
+            TPMS_STATUS, BATTERY_VOLTAGE, COOLANT_TEMP,
             FUEL_PERCENT, RANGE_KM, ODOMETER, OUTSIDE_TEMP, INSIDE_TEMP,
             TRIP_DISTANCE, TRIP_DRIVETIME, TRIP_AVG_SPEED, TRIP_AVG_FUEL, AVG_FUEL,
             DRIVE_MODE, LOW_BEAM, HIGH_BEAM, LEFT_TURN, RIGHT_TURN, HAZARD,
@@ -99,7 +100,7 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         }
     }
 
-    private void apply(String id, String value) {
+    private synchronized void apply(String id, String value) {
         if (DOOR_STATUS.equals(id)) {
             applyDoors(value);
         } else if (DOOR_LOCK_STATUS.equals(id)) {
@@ -122,9 +123,9 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         } else if (ODOMETER.equals(id)) {
             state.odometerKm = Parsing.firstFloat(value, state.odometerKm);
         } else if (OUTSIDE_TEMP.equals(id)) {
-            state.outsideTempC = Parsing.firstFloat(value, state.outsideTempC);
+            state.outsideTempC = cabinTemperature(value);
         } else if (INSIDE_TEMP.equals(id)) {
-            state.insideTempC = Parsing.firstFloat(value, state.insideTempC);
+            state.insideTempC = cabinTemperature(value);
         } else if (TRIP_DISTANCE.equals(id)) {
             state.tripDistanceKm = Parsing.firstFloat(value, state.tripDistanceKm);
         } else if (TRIP_DRIVETIME.equals(id)) {
@@ -239,6 +240,9 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         long now = SystemClock.uptimeMillis();
         switch (target) {
             case FLAG_LOW_BEAM:
+                if (!state.lowBeamKnown || state.lowBeamLightOn != on) {
+                    EventJournal.record("адаптер", "ближний свет: " + value);
+                }
                 state.lowBeamLightOn = on;
                 state.lowBeamKnown = true;
                 break;
@@ -273,18 +277,23 @@ public final class CarRepository implements GwmAdapter.TopicListener {
 
     /**
      * GWM_DoorLockSts: 0 all locked, 1 all unlocked, 2 driver door unlocked,
-     * 3 invalid. The adapter publishes -1 / nothing when
-     * isPropertyAvailable(0x21401753) is false; keep the state unknown then so
-     * the car card can fall back to "doors closed = locked".
+     * 3 invalid. Unsupported and malformed readings clear the known state.
      */
     private void applyDoorLock(String value) {
         float raw = Parsing.firstFloat(value, Float.NaN);
-        if (!Parsing.isFinite(raw) || raw < 0f || raw > 3f) {
-            return;
+        int sts = raw == 0f || raw == 1f || raw == 2f
+                ? (int) raw : CarState.DOOR_LOCK_INVALID;
+        if (state.doorLockSts != sts) {
+            EventJournal.record("адаптер", "центральный замок: " + value);
         }
-        int sts = Math.round(raw);
         state.doorLockSts = sts;
         state.doorLockKnown = sts != CarState.DOOR_LOCK_INVALID;
+    }
+
+    /** V35 sends -1001 when the exterior or cabin sensor is unavailable. */
+    private static float cabinTemperature(String value) {
+        float raw = Parsing.firstFloat(value, Float.NaN);
+        return raw >= -80f && raw <= 100f ? raw : Float.NaN;
     }
 
     /** Array [FL,FR,RL,RR,hood,trunk] or an integer bitmask of the same order. */
@@ -312,17 +321,19 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         state.doorStatusKnown = true;
     }
 
-    /**
-     * Belt warning array [FL, FR, RL, RC, RR]: 1 = seated but unbuckled, 0 =
-     * buckled or empty, -1 = unknown (left unchanged). Matches the field log the
-     * notification reader was calibrated against.
-     */
+    /** Read the driver and front passenger entries from the belt warning array. */
     private void applyBelts(String value) {
         float[] parsed = Parsing.floatArray(value);
         for (int i = 0; i < state.beltUnbuckled.length && i < parsed.length; i++) {
-            if (Parsing.isFinite(parsed[i]) && parsed[i] >= 0f) {
-                state.beltUnbuckled[i] = parsed[i] >= 1f;
-            }
+            updateBelt(i, parsed[i]);
+        }
+    }
+
+    private void updateBelt(int index, float warning) {
+        boolean unbuckled = warning == 1f;
+        if (state.beltUnbuckled[index] != unbuckled) {
+            state.beltUnbuckled[index] = unbuckled;
+            EventJournal.record("ремни", "место " + (index + 1) + ": " + warning);
         }
     }
 

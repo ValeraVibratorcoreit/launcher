@@ -4,23 +4,16 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
 
-/**
- * Steering-wheel next / previous for third-party players. The wheel reports
- * {@code sys.other.keyevent_notify = [button,state]} (state 0 = released); the
- * button ids differ between firmwares, so the person teaches them once in
- * Settings. While another player is playing, a press of a learned button skips
- * its track — unless the system already did (the track changed on its own
- * within {@link #SYSTEM_GRACE_MS}), so a firmware that routes media keys
- * properly never gets a double skip.
- */
+/** Learns steering-wheel buttons from the V35 adapter's [button, action] events. */
 public final class WheelKeys implements GwmAdapter.TopicListener {
 
     public static final String TOPIC = "sys.other.keyevent_notify";
     private static final String PREFS = "wheel_keys";
     private static final long SYSTEM_GRACE_MS = 700L;
+    private static final int PRESS = 0;
+    private static final int RELEASE = 1;
+    private static final int CANCEL = 4;
     /** Drive-mode selector hold — never treated as a media key. */
     private static final int DRIVE_MODE_BUTTON = 2006;
 
@@ -30,12 +23,13 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
 
     private final SharedPreferences prefs;
     private final Car car;
-    private final Map<Integer, Integer> lastState = new HashMap<Integer, Integer>();
+    private final Context app;
     private volatile LearnListener learner;
     private volatile int lastButton = -1;
 
     WheelKeys(Context context, Car car) {
-        this.prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.app = context.getApplicationContext();
+        this.prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.car = car;
         car.hub.addTopics(Collections.singletonList(TOPIC));
         car.hub.addListener(this);
@@ -58,11 +52,20 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         prefs.edit().putInt(next ? "next" : "prev", id).apply();
     }
 
+    public int homeButton() {
+        return prefs.getInt("home", -1);
+    }
+
+    public void setHomeButton(int id) {
+        prefs.edit().putInt("home", id).apply();
+        WheelKeyService.sync(app, id);
+    }
+
     public int lastButton() {
         return lastButton;
     }
 
-    /** While set, the next press is reported here instead of acting. */
+    /** While set, the next short tap teaches the selected shortcut. */
     public void learn(LearnListener listener) {
         learner = listener;
     }
@@ -78,16 +81,26 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         }
         final int button = f[0];
         int state = f[1];
-        Integer prev;
-        synchronized (lastState) {
-            prev = lastState.put(button, state);
-        }
-        boolean pressEdge = state != 0 && (prev == null || prev == 0);
-        if (!pressEdge || button == DRIVE_MODE_BUTTON) {
+        if (button == DRIVE_MODE_BUTTON || button <= 0 || state < PRESS || state > CANCEL) {
             return;
         }
-        lastButton = button;
-        car.mainHandler().post(() -> onPress(button));
+        car.mainHandler().post(() -> onKey(button, state));
+    }
+
+    private void onKey(int button, int state) {
+        LearnListener learning = learner;
+        if (state == RELEASE) {
+            lastButton = button;
+            if (learning != null) {
+                learner = null;
+                learning.onButton(button);
+            } else if (button == homeButton()) {
+                HomeLauncher.toggleFromWheel(app);
+            }
+        } else if (state == PRESS && learning == null && button != homeButton()) {
+            lastButton = button;
+            mediaPress(button, car.media.track());
+        }
     }
 
     static int[] parse(String value) {
@@ -106,13 +119,7 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         }
     }
 
-    private void onPress(int button) {
-        LearnListener l = learner;
-        if (l != null) {
-            learner = null;
-            l.onButton(button);
-            return;
-        }
+    private void mediaPress(int button, MediaHub.Track before) {
         if (!enabled()) {
             return;
         }
@@ -124,7 +131,6 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         } else {
             return;
         }
-        final MediaHub.Track before = car.media.track();
         if (before == null || !before.playing) {
             return; // the radio (or nothing) is playing: the wheel already works there
         }

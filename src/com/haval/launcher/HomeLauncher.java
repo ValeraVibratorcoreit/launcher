@@ -11,21 +11,7 @@ import android.util.Log;
 
 import java.util.List;
 
-/**
- * Single entry point for bringing {@link HomeActivity} to the front, used by
- * the floating button, boot/ignition handling and the startup focus guard.
- *
- * <p>The flags are exactly the ones the floating button already used
- * ({@code NEW_TASK | REORDER_TO_FRONT}), so "launch on ignition" behaves like a
- * tap on that button. On Android 9 (the head unit) a background activity start
- * is allowed. On Android 10+ the platform may silently refuse a start from the
- * background; {@link #moveOwnTaskToFront(Context)} is then tried, which works
- * for our own task when {@code REORDER_TASKS} is granted (normal permission).
- *
- * <p>Launches are rate-limited so a reboot storm (several boot broadcasts,
- * power-mode changes and the adapter poll arriving together) cannot create a
- * start loop.
- */
+/** Brings the home activity to the foreground from ignition and wheel events. */
 final class HomeLauncher {
 
     private static final String TAG = "HavalLauncher";
@@ -35,6 +21,27 @@ final class HomeLauncher {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static long lastEventLaunchElapsed;
+    private static HomeActivity resumedHome;
+
+    static void setResumed(HomeActivity home, boolean resumed) {
+        if (resumed) {
+            resumedHome = home;
+        } else if (resumedHome == home) {
+            resumedHome = null;
+        }
+    }
+
+    static void toggleFromWheel(Context context) {
+        HomeActivity home = resumedHome;
+        if (home != null && !home.isFinishing()) {
+            HomeFocusGuard.disarm();
+            if (home.moveTaskToBack(true)) {
+                EventJournal.record("лаунчер", "свёрнут кнопкой руля");
+            }
+        } else {
+            launchNow(context, "кнопка руля");
+        }
+    }
 
     private HomeLauncher() {
     }
@@ -71,8 +78,6 @@ final class HomeLauncher {
         }
         EventJournal.record("лаунчер", "вывод на экран: " + reason);
         Intent intent = new Intent(app, HomeActivity.class);
-        // Same contract as OverlayService.launchHome(): the already running
-        // singleTask activity is reordered to the front, not recreated.
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -119,7 +124,7 @@ final class HomeLauncher {
         }
     }
 
-    /** Ignition is on: open the launcher like the floating button does, and arm the focus guard. */
+    /** Ignition is on: open the launcher and arm the focus guard. */
     static void onIgnition(Context context) {
         HomeFocusGuard.arm();
         launch(context, "зажигание");

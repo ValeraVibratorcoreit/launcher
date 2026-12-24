@@ -75,6 +75,7 @@ final class DiagReport {
         section(out, "Время", () -> appendTime(out, now));
         section(out, "Устройство", () -> appendDevice(out, context));
         section(out, "gwm_adapter", () -> appendAdapter(out, adapter, topicIds));
+        section(out, "Стопы приборки", () -> out.append(Car.get(context).clusterLamps.status()).append('\n'));
         section(out, "Топики gwm_adapter", () -> appendTopics(out, adapter, topicIds));
         section(out, "Последнее падение (CrashLog)", () -> appendCrash(out, context));
         section(out, "Logcat процесса", () -> appendLogcat(out));
@@ -331,7 +332,7 @@ final class DiagReport {
                 continue;
             }
             name = name.substring(0, name.length() - 4);
-            if ("crashlog".equals(name)) {
+            if ("crashlog".equals(name) || LocalAdbActivity.HISTORY_PREFS.equals(name)) {
                 continue;
             }
             Map<String, ?> values;

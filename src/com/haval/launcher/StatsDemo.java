@@ -56,7 +56,6 @@ final class StatsDemo {
                 refuel.toPct = 92f - index * 4;
                 refuel.litres = 42f + (month * 3 + index * 5) % 14;
                 refuel.litresExact = true;
-                refuel.price = index == 0 ? 56.40f : 57.10f;
                 refuels.add(refuel);
             }
         }

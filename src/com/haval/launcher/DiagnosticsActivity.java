@@ -82,7 +82,21 @@ public final class DiagnosticsActivity extends Activity {
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         saveParams.topMargin = Math.round(12 * density);
-        root.addView(saveButton, saveParams);
+        LinearLayout actions = new LinearLayout(this);
+        saveParams.width = 0;
+        saveParams.weight = 1f;
+        actions.addView(saveButton, saveParams);
+        android.widget.Button markButton = new android.widget.Button(this);
+        markButton.setText("Начать замер");
+        markButton.setOnClickListener(v -> {
+            VehicleDiagnostics.markStart(Car.get(this));
+            android.widget.Toast.makeText(this, "Начало замера отмечено", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        markParams.topMargin = saveParams.topMargin;
+        actions.addView(markButton, markParams);
+        root.addView(actions);
 
         saveStatus = new TextView(this);
         saveStatus.setTextColor(Color.parseColor("#b8f5d0"));
@@ -123,6 +137,7 @@ public final class DiagnosticsActivity extends Activity {
         ids.addAll(RadioController.TOPICS);
         ids.addAll(SeatHeatController.TOPICS);
         ids.add(WheelKeys.TOPIC);
+        ids.addAll(VehicleDiagnostics.EXTRA_TOPICS);
         return ids;
     }
 
@@ -131,6 +146,7 @@ public final class DiagnosticsActivity extends Activity {
         Map<String, String> values = adapter.read(ids);
         StringBuilder builder = new StringBuilder();
         builder.append(adapter.isBinderAlive() ? "binder: alive\n" : "binder: NOT found\n");
+        builder.append("Стопы приборки: ").append(Car.get(this).clusterLamps.status()).append("\n\n");
         for (String id : ids) {
             String value = values.get(id);
             builder.append(id).append("\n  = ")

@@ -23,12 +23,11 @@ import android.widget.Toast;
 /**
  * Launcher settings: theme and accent, seat-heating autopilot, music access,
  * weather place, the adapter write override (the V35 packageName bypass) and
- * the floating button. One scrolling column of cards.
+ * the steering-wheel shortcut and updates.
  */
 public final class SettingsActivity extends Activity {
 
     private static final int REQUEST_LOCATION = 204;
-    private static final int REQUEST_OVERLAY = 205;
     private static final int REQUEST_EXPORT = 206;
     private static final int REQUEST_IMPORT = 207;
     private static final int REQUEST_STORAGE = 208;
@@ -38,8 +37,12 @@ public final class SettingsActivity extends Activity {
     private ThemeStore.Palette palette;
     private GwmAdapter adapter;
     private LinearLayout container;
-    private TextView overlayButton;
-    private boolean overlayPending;
+    private TextView updateStatus;
+    private TextView updateCheck;
+    private TextView updateInstall;
+    private boolean waitingForInstallPermission;
+    private final Handler wheelLearningHandler = new Handler(Looper.getMainLooper());
+    private Runnable wheelLearningTimeout;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,8 +54,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void rebuild() {
+        cancelWheelLearning();
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(palette.bg);
+        scroll.setBackground(new Wallpaper(palette));
         container = Ui.column(this);
         int pad = Ui.dp(this, 20);
         container.setPadding(pad, pad, pad, pad);
@@ -67,6 +71,8 @@ public final class SettingsActivity extends Activity {
         container.addView(header);
         container.addView(Ui.gap(this, Ui.dp(this, 16)));
 
+        container.addView(updatesCard());
+        container.addView(Ui.gap(this, Ui.dp(this, 14)));
         container.addView(themesCard());
         container.addView(Ui.gap(this, Ui.dp(this, 14)));
         splitCard = new SplitCard(this, palette);
@@ -125,6 +131,63 @@ public final class SettingsActivity extends Activity {
         container.addView(Ui.gap(this, Ui.dp(this, 14)));
         container.addView(backupCard());
         setContentView(scroll);
+    }
+
+    private View updatesCard() {
+        Updates updates = Car.get(this).updates;
+        LinearLayout card = card();
+        card.addView(Ui.label(this, 22, palette.ink, true, "Обновления"));
+        card.addView(Ui.label(this, 15, palette.muted, false, "Версия " + updates.version()));
+        card.addView(Ui.label(this, 15, palette.muted, false, "GitHub · " + Updates.REPOSITORY));
+        updateStatus = Ui.label(this, 15, palette.ink, false, "");
+        card.addView(updateStatus);
+        updateCheck = rowButton("Проверить обновления", palette.ink);
+        updateCheck.setOnClickListener(v -> updates.check(true));
+        card.addView(updateCheck);
+        updateInstall = rowButton("Скачать и установить", palette.accent);
+        updateInstall.setOnClickListener(v -> installUpdate());
+        card.addView(updateInstall);
+        renderUpdate();
+        return card;
+    }
+
+    private void renderUpdate() {
+        Updates updates = Car.get(this).updates;
+        updateStatus.setText(updates.status());
+        updateCheck.setEnabled(!updates.busy());
+        updateInstall.setVisibility(updates.canInstall() ? View.VISIBLE : View.GONE);
+    }
+
+    private void installUpdate() {
+        Updates updates = Car.get(this).updates;
+        Intent confirmation = updates.takeConfirmation();
+        if (confirmation != null) {
+            try {
+                startActivity(confirmation);
+            } catch (Exception failed) {
+                updates.finish("Экран установки недоступен");
+            }
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            try {
+                waitingForInstallPermission = true;
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception failed) {
+                waitingForInstallPermission = false;
+                Toast.makeText(this, "Android запретил установку из лаунчера", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        updates.install();
+    }
+
+    private void onUpdateChanged() {
+        renderUpdate();
+        if (Car.get(this).updates.busy() && Car.get(this).updates.canInstall()) {
+            installUpdate();
+        }
     }
 
     /** Seat-heating autopilot: on/off, threshold, levels and timing. */
@@ -349,7 +412,7 @@ public final class SettingsActivity extends Activity {
     private View wheelCard() {
         final WheelKeys wheel = Car.get(this).wheel;
         LinearLayout card = card();
-        card.addView(Ui.label(this, 22, palette.ink, true, "Кнопки руля для плеера"));
+        card.addView(Ui.label(this, 22, palette.ink, true, "Кнопки руля"));
         card.addView(Ui.gap(this, Ui.dp(this, 6)));
         card.addView(Ui.label(this, 14, palette.muted, false,
                 "Когда играет Яндекс Музыка или другой плеер, кнопки «вперёд/назад» на руле "
@@ -364,9 +427,20 @@ public final class SettingsActivity extends Activity {
         });
         card.addView(toggle);
         card.addView(Ui.gap(this, Ui.dp(this, 8)));
-        card.addView(learnButton(wheel, true));
+        card.addView(learnButton(wheel, "«Вперёд»", wheel.button(true), id -> wheel.setButton(true, id)));
         card.addView(Ui.gap(this, Ui.dp(this, 8)));
-        card.addView(learnButton(wheel, false));
+        card.addView(learnButton(wheel, "«Назад»", wheel.button(false), id -> wheel.setButton(false, id)));
+        card.addView(Ui.gap(this, Ui.dp(this, 8)));
+        card.addView(learnButton(wheel, "Открыть или свернуть лаунчер (одно нажатие)",
+                wheel.homeButton(), wheel::setHomeButton));
+        if (wheel.homeButton() >= 0) {
+            TextView clear = rowButton("Сбросить кнопку открытия", palette.muted);
+            clear.setOnClickListener(v -> {
+                wheel.setHomeButton(-1);
+                rebuild();
+            });
+            card.addView(clear);
+        }
         card.addView(Ui.gap(this, Ui.dp(this, 6)));
         int last = wheel.lastButton();
         card.addView(Ui.label(this, 13, palette.muted, false, last < 0
@@ -375,30 +449,39 @@ public final class SettingsActivity extends Activity {
         return card;
     }
 
-    private View learnButton(final WheelKeys wheel, final boolean next) {
-        int id = wheel.button(next);
-        String what = next ? "«Вперёд»" : "«Назад»";
-        final TextView b = rowButton(what + ": " + (id < 0 ? "не задана — обучить" : "кнопка " + id
-                + " (обучить заново)"), id < 0 ? palette.ink : palette.accent);
-        b.setOnClickListener(v -> {
-            b.setText("Нажмите на руле " + what + "…");
-            b.setTextColor(palette.accent);
-            final Handler h = new Handler(Looper.getMainLooper());
-            final Runnable timeout = () -> {
-                wheel.learn(null);
-                Toast.makeText(this, "Нажатие не пришло — кнопки руля не видны этому ГУ?",
+    private View learnButton(WheelKeys wheel, String label, int id,
+                             java.util.function.IntConsumer save) {
+        TextView button = rowButton(label + " · " + (id < 0 ? "обучить" : "кнопка " + id),
+                id < 0 ? palette.ink : palette.accent);
+        button.setOnClickListener(v -> {
+            if (wheelLearningTimeout != null) {
+                cancelWheelLearning();
+                rebuild();
+                return;
+            }
+            button.setText("Нажмите кнопку на руле…");
+            wheelLearningTimeout = () -> {
+                cancelWheelLearning();
+                Toast.makeText(this, "Головное устройство не передало нажатие",
                         Toast.LENGTH_LONG).show();
                 rebuild();
             };
-            h.postDelayed(timeout, 15_000L);
-            wheel.learn(button -> runOnUiThread(() -> {
-                h.removeCallbacks(timeout);
-                wheel.setButton(next, button);
-                Toast.makeText(this, what + " = кнопка " + button, Toast.LENGTH_SHORT).show();
+            wheelLearningHandler.postDelayed(wheelLearningTimeout, 15_000L);
+            wheel.learn(pressed -> {
+                cancelWheelLearning();
+                save.accept(pressed);
                 rebuild();
-            }));
+            });
         });
-        return b;
+        return button;
+    }
+
+    private void cancelWheelLearning() {
+        if (wheelLearningTimeout != null) {
+            wheelLearningHandler.removeCallbacks(wheelLearningTimeout);
+            wheelLearningTimeout = null;
+            Car.get(this).wheel.learn(null);
+        }
     }
 
     // ---- service -----------------------------------------------------------
@@ -814,64 +897,14 @@ public final class SettingsActivity extends Activity {
         card.addView(Ui.label(this, 22, palette.ink, true, "Система"));
         card.addView(Ui.gap(this, Ui.dp(this, 8)));
 
-        // Floating smart button — the reliable path on head units whose vendor
-        // smart widget keeps the HOME role: a button over all apps that opens us.
-        overlayButton = rowButton(overlayLabel(), palette.accent);
-        overlayButton.setOnClickListener(v -> toggleOverlay());
-        card.addView(overlayButton);
-        card.addView(Ui.gap(this, Ui.dp(this, 6)));
-        card.addView(Ui.label(this, 13, palette.muted, false,
-                "Кнопка поверх всех приложений — тап открывает лаунчер, перетаскивается "
-                        + "в любой угол. Появляется сама при включении зажигания."));
-        card.addView(Ui.gap(this, Ui.dp(this, 12)));
-
         TextView system = rowButton("Настройки Android", palette.ink);
         system.setOnClickListener(v -> safeSystemSettings());
         card.addView(system);
+        card.addView(Ui.gap(this, Ui.dp(this, 8)));
+        TextView adb = rowButton("Локальная ADB-консоль", palette.ink);
+        adb.setOnClickListener(v -> startActivity(new Intent(this, LocalAdbActivity.class)));
+        card.addView(adb);
         return card;
-    }
-
-    private String overlayLabel() {
-        return OverlayService.isEnabled(this)
-                ? "Плавающая кнопка: ВКЛ (нажмите, чтобы выключить)"
-                : "Плавающая кнопка: ВЫКЛ (нажмите, чтобы включить)";
-    }
-
-    private void toggleOverlay() {
-        if (OverlayService.isEnabled(this)) {
-            OverlayService.setEnabled(this, false);
-            OverlayService.stop(this);
-            Toast.makeText(this, "Плавающая кнопка выключена", Toast.LENGTH_SHORT).show();
-            if (overlayButton != null) {
-                overlayButton.setText(overlayLabel());
-            }
-            return;
-        }
-        if (!OverlayService.canStart(this)) {
-            // Need "draw over other apps" first; come back and enable on return.
-            overlayPending = true;
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, REQUEST_OVERLAY);
-                Toast.makeText(this, "Разрешите «Поверх других приложений», затем вернитесь",
-                        Toast.LENGTH_LONG).show();
-            } catch (Exception failed) {
-                Toast.makeText(this, "Откройте Настройки → Поверх других приложений и "
-                        + "разрешите для Haval Launcher", Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
-        enableOverlay();
-    }
-
-    private void enableOverlay() {
-        OverlayService.setEnabled(this, true);
-        OverlayService.start(this);
-        Toast.makeText(this, "Плавающая кнопка включена", Toast.LENGTH_SHORT).show();
-        if (overlayButton != null) {
-            overlayButton.setText(overlayLabel());
-        }
     }
 
     private void safeSystemSettings() {
@@ -936,9 +969,18 @@ public final class SettingsActivity extends Activity {
         Car.get(this).media.refresh();
     }
 
+    @Override
+    protected void onPause() {
+        if (wheelLearningTimeout != null) {
+            rebuild();
+        }
+        Car.get(this).updates.listen(null);
+        super.onPause();
+    }
+
     private LinearLayout card() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(palette.card, Ui.dp(this, 22), Ui.dp(this, 1), palette.line));
+        card.setBackground(Ui.surface(this, palette, 22));
         int pad = Ui.dp(this, 20);
         card.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 18));
         card.setLayoutParams(Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));

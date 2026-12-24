@@ -1,5 +1,6 @@
 package com.haval.launcher;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -20,8 +21,8 @@ import android.view.View;
  * own copy): low beam throws warm cones ahead, high beam throws longer/wider/
  * brighter cooler cones, and indicators / hazard blink the corner lamps in
  * phase. States come from {@link CarState}, folded with {@link CarVisualDebug}
- * by the activity. The brake pedal and its stop lamps were removed by user
- * decision.</p>
+ * by the activity. The rear lamps show position lights with the headlights
+ * and brighten when the factory cluster reports its brake lamp flag.</p>
  *
  * Reads a shared {@link CarState}; the owning activity calls {@link #refresh()}
  * on each update, which drives the open/close animation. All geometry scales to
@@ -42,7 +43,8 @@ public final class CarPanelView extends View {
     private static final int AMBER = Color.parseColor("#ff9a4d");
     private static final int WARN = Color.parseColor("#ff5a5a");
     private static final int HEADLIGHT = Color.parseColor("#fff2cf");
-    private static final int TAILLIGHT = Color.parseColor("#ff5a5a");
+    private static final int TAILLIGHT = Color.parseColor("#ac2637");
+    private static final int STOPLIGHT = Color.parseColor("#ff545c");
     private static final int HIGH_BEAM = Color.parseColor("#e8f4ff");
     private static final int TURN = Color.parseColor("#ffb340");
     private static final long BLINK_PERIOD_MS = 760L;
@@ -54,14 +56,15 @@ public final class CarPanelView extends View {
     private final Path path = new Path();
     private final Path beamPath = new Path();
 
-    private int accent = Color.parseColor("#5ab0ff");
-
     // Exterior lamps (see setLights).
     private boolean lowBeamOn;
     private boolean highBeamOn;
     private boolean leftTurnOn;
     private boolean rightTurnOn;
     private boolean hazardOn;
+    private boolean brakeOn;
+    private float brakeBrightness;
+    private ValueAnimator brakeAnimator;
     private boolean blinking;
     /** Shared blink phase anchor, set once per on-period so updates never restart it. */
     private long blinkAnchorMs = -1L;
@@ -72,7 +75,6 @@ public final class CarPanelView extends View {
     private boolean animating = false;
     // Phone-only test overrides; real topic values always win (see HomeActivity).
     private boolean debugDoorsOpen;
-    private boolean debugDoorUnlocked;
     private final Runnable animStep = new Runnable() {
         @Override
         public void run() {
@@ -127,7 +129,6 @@ public final class CarPanelView extends View {
 
     /** Tints body, glass and seams from the theme so a light theme gets a light car. */
     public void setPalette(ThemeStore.Palette p) {
-        accent = p.accent;
         if (p.light) {
             BODY = blend(p.card, p.ink, 0.10f);
             BODY_EDGE = blend(p.card, p.ink, 0.35f);
@@ -146,17 +147,16 @@ public final class CarPanelView extends View {
         invalidate();
     }
 
-    public void setAccent(int color) {
-        this.accent = color;
-        invalidate();
-    }
-
     /**
      * Effective lamp state; call on every car update (cheap when unchanged).
      * The activity already resolved "reported topic vs debug override".
      */
     public void setLights(boolean lowBeamOn, boolean highBeamOn,
-                          boolean leftTurnOn, boolean rightTurnOn, boolean hazardOn) {
+                          boolean leftTurnOn, boolean rightTurnOn, boolean hazardOn,
+                          boolean brakeOn) {
+        if (this.brakeOn != brakeOn) {
+            animateBrake(brakeOn);
+        }
         if (this.lowBeamOn == lowBeamOn
                 && this.highBeamOn == highBeamOn
                 && this.leftTurnOn == leftTurnOn
@@ -197,18 +197,12 @@ public final class CarPanelView extends View {
         refresh();
     }
 
-    /**
-     * Phone-only overrides for the lock screenshot: open the four doors and/or
-     * force the unlocked padlock. The activity only passes them when the car
-     * topic did not report a value, so a real car always wins.
-     */
-    public void setDoorDebug(boolean doorsOpen, boolean unlocked) {
-        if (debugDoorsOpen == doorsOpen && debugDoorUnlocked == unlocked) {
-            return;
+    /** Phone-only preview for unreported door positions. */
+    public void setDoorDebug(boolean doorsOpen) {
+        if (debugDoorsOpen != doorsOpen) {
+            debugDoorsOpen = doorsOpen;
+            refresh();
         }
-        debugDoorsOpen = doorsOpen;
-        debugDoorUnlocked = unlocked;
-        refresh();
     }
 
     /** Call when {@link CarState} changes: redraws and (re)starts the open/close animation. */
@@ -248,6 +242,11 @@ public final class CarPanelView extends View {
         animating = false;
         blinking = false;
         blinkAnchorMs = -1L;
+        if (brakeAnimator != null) {
+            brakeAnimator.cancel();
+            brakeAnimator = null;
+            brakeBrightness = brakeOn ? 1f : 0f;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -346,12 +345,7 @@ public final class CarPanelView extends View {
         drawDoor(canvas, openness[1], right, frontY, doorLen, u, false); // FR
         drawDoor(canvas, openness[3], right, rearY, doorLen, u, false);  // RR
 
-        // Lock badge between the two rows: locked = closed shackle, any open
-        // door (or an explicit "unlocked" report) = open shackle. It lives on
-        // the roof centre, where no belt badge is drawn.
-        drawDoorLock(canvas, u, cx, top + u * 10f);
-
-        // --- seat-belt warnings inside the cabin (only unbuckled seats shown) ---
+        // --- seat-belt indicators inside the cabin ---
         float cabinL = left + u * 1.9f;
         float cabinR = right - u * 1.9f;
         float cabinT = top + u * 6.2f;
@@ -359,18 +353,28 @@ public final class CarPanelView extends View {
         float cw = cabinR - cabinL;
         float ch = cabinB - cabinT;
         float colL = cabinL + cw * 0.27f;
-        float colC = cabinL + cw * 0.5f;
         float colR = cabinL + cw * 0.73f;
         float rowFront = cabinT + ch * 0.26f;
-        float rowRear = cabinT + ch * 0.72f;
         // In demo mode (long-press) show a sample so placement is visible without live data.
         boolean[] belt = state.beltUnbuckled;
         drawBeltIfNeeded(canvas, belt[0] || demo, colL, rowFront, u); // FL driver
         drawBeltIfNeeded(canvas, belt[1] || demo, colR, rowFront, u); // FR
-        drawBeltIfNeeded(canvas, belt[2] || demo, colL, rowRear, u);  // RL
-        drawBeltIfNeeded(canvas, belt[3] || demo, colC, rowRear, u);  // RC rear-centre
-        drawBeltIfNeeded(canvas, belt[4] || demo, colR, rowRear, u);  // RR
 
+    }
+
+    private void animateBrake(boolean on) {
+        brakeOn = on;
+        if (brakeAnimator != null) {
+            brakeAnimator.cancel();
+        }
+        float target = on ? 1f : 0f;
+        brakeAnimator = ValueAnimator.ofFloat(brakeBrightness, target);
+        brakeAnimator.setDuration(on ? 110L : 160L);
+        brakeAnimator.addUpdateListener(animation -> {
+            brakeBrightness = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        brakeAnimator.start();
     }
 
     /** Head/tail lamps and blinking indicator corners. */
@@ -387,8 +391,19 @@ public final class CarPanelView extends View {
         canvas.drawPath(path, fill);
 
         float tailTop = bottom - u * 1.3f;
-        int tailColor = blend(BODY_EDGE, TAILLIGHT, 0.55f);
-        fill.setColor(tailColor);
+        float leftTail = left + u * 1.2f;
+        float rightTail = right - u * 2.6f;
+        if (brakeBrightness > 0f) {
+            fill.setColor(Color.argb(Math.round(75 * brakeBrightness), 255, 54, 68));
+            float glow = u * 0.35f * brakeBrightness;
+            float radius = u * 0.6f;
+            canvas.drawRoundRect(leftTail - glow, tailTop - glow, leftTail + u * 1.4f + glow,
+                    tailTop + lampH + glow, radius, radius, fill);
+            canvas.drawRoundRect(rightTail - glow, tailTop - glow, rightTail + u * 1.4f + glow,
+                    tailTop + lampH + glow, radius, radius, fill);
+        }
+        int tailColor = lowBeamOn || highBeamOn ? TAILLIGHT : blend(BODY_EDGE, TAILLIGHT, 0.25f);
+        fill.setColor(blend(tailColor, STOPLIGHT, brakeBrightness));
         roundRect(left + u * 1.2f, tailTop, left + u * 2.6f, tailTop + lampH, u * 0.3f);
         canvas.drawPath(path, fill);
         roundRect(right - u * 2.6f, tailTop, right - u * 1.2f, tailTop + lampH, u * 0.3f);
@@ -543,61 +558,6 @@ public final class CarPanelView extends View {
         canvas.restore();
     }
 
-
-    /**
-     * Door-lock badge. Locked (all doors closed, or GWM_DoorLockSts = 0) is a
-     * closed padlock in the accent colour; an open door or GWM_DoorLockSts =
-     * 1/2 paints the shackle open in amber. With no lock topic at all, all
-     * four doors closed is the documented fallback: the car is treated as
-     * locked, which is exactly the state the old UI never showed.
-     */
-    private void drawDoorLock(Canvas canvas, float u, float cx, float cy) {
-        boolean doorsOpen = debugDoorsOpen;
-        for (int i = 0; i < 4; i++) {
-            doorsOpen |= state.doorOpen[i];
-        }
-        boolean locked;
-        if (doorsOpen || debugDoorUnlocked) {
-            locked = false;
-        } else if (state.doorLockKnown) {
-            locked = state.doorLockSts == CarState.DOOR_LOCK_ALL_LOCKED;
-        } else {
-            locked = true;
-        }
-        int color = locked ? accent : AMBER;
-
-        // Dark plate keeps the glyph readable over the panoramic glass.
-        fill.setColor(Color.argb(225, Color.red(PANEL), Color.green(PANEL), Color.blue(PANEL)));
-        canvas.drawCircle(cx, cy, u * 1.55f, fill);
-        stroke.setColor(blend(PANEL, color, 0.55f));
-        stroke.setStrokeWidth(u * 0.12f);
-        canvas.drawCircle(cx, cy, u * 1.55f, stroke);
-
-        float bodyW = u * 1.45f;
-        float bodyH = u * 1.0f;
-        float bodyL = cx - bodyW / 2f;
-        float bodyT = cy + u * 0.12f;
-        float bodyR = cx + bodyW / 2f;
-        float bodyB = bodyT + bodyH;
-        fill.setColor(color);
-        rect.set(bodyL, bodyT, bodyR, bodyB);
-        canvas.drawRoundRect(rect, u * 0.18f, u * 0.18f, fill);
-
-        // Keyhole.
-        fill.setColor(PANEL);
-        canvas.drawCircle(cx, bodyT + bodyH * 0.42f, u * 0.15f, fill);
-
-        // Shackle: full half-circle when locked, ~150° with the right leg up
-        // when unlocked, so the two states differ at a glance.
-        stroke.setColor(color);
-        stroke.setStrokeWidth(u * 0.22f);
-        rect.set(cx - u * 0.5f, cy - u * 0.78f, cx + u * 0.5f, cy + u * 0.28f);
-        if (locked) {
-            canvas.drawArc(rect, 180f, 180f, false, stroke);
-        } else {
-            canvas.drawArc(rect, 180f, 148f, false, stroke);
-        }
-    }
 
     /** Builds a rounded-rect into {@link #path} (reused so draws stay allocation-free). */
     private void roundRect(float l, float t, float r, float b, float radius) {

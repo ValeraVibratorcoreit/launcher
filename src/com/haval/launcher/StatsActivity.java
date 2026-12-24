@@ -36,7 +36,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
     static final String EXTRA_DEMO = "demo";
     private static final int TAB_STATS = 0;
     private static final int TAB_TRIPS = 1;
-    private static final int TAB_HEALTH = 2;
+    static final int TAB_HEALTH = 2;
 
     private static final String STATE_TAB = "tab";
     private static final String STATE_YEAR = "year";
@@ -71,7 +71,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         TripArchive.ensureArchives(this, car.trips.trips(), car.trips.refuels());
 
         scroll = new ScrollView(this);
-        scroll.setBackgroundColor(palette.bg);
+        scroll.setBackground(new Wallpaper(palette));
         content = Ui.column(this);
         int pad = Ui.dp(this, 18);
         content.setPadding(pad, pad, pad, pad);
@@ -141,8 +141,8 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         header.addView(Ui.label(this, 30, palette.ink, true, "Статистика"));
         content.addView(header, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         if (demo) {
-            TextView note = Ui.label(this, 13, 0xffff9a4d, true,
-                    "Демо-данные для проверки · в файлы ничего не записано");
+            TextView note = Ui.label(this, 13, palette.ink, true,
+                    "Демонстрационные данные");
             content.addView(note);
         }
         gap(12);
@@ -150,6 +150,9 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
 
     private void buildTabs() {
         LinearLayout row = Ui.row(this);
+        int pad = Ui.dp(this, 4);
+        row.setPadding(pad, pad, pad, pad);
+        row.setBackground(Ui.round(Ui.alpha(palette.soft, 205), Ui.dp(this, 18)));
         addTab(row, "Статистика", TAB_STATS, 1f);
         addTab(row, "Поездки", TAB_TRIPS, 1f);
         addTab(row, "Состояние", TAB_HEALTH, 1f);
@@ -163,10 +166,11 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         view.setGravity(Gravity.CENTER);
         int ph = Ui.dp(this, 10);
         view.setPadding(ph, Ui.dp(this, 11), ph, Ui.dp(this, 11));
-        view.setBackground(on
-                ? Ui.round(tint(palette.accent, 42), Ui.dp(this, 999),
-                        Ui.dp(this, 1), palette.accent)
-                : Ui.round(palette.soft, Ui.dp(this, 999)));
+        if (on) {
+            view.setBackground(Ui.surface(this, palette, 15));
+            view.setElevation(Ui.dp(this, 2));
+        }
+        view.setSelected(on);
         view.setOnClickListener(v -> {
             tab = which;
             resetScroll = true;
@@ -195,7 +199,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
                 {duration(year.minutes), "в пути"},
                 {num(year.l100(), 1), "л/100 в среднем"},
                 {year.refuelLitres > 0 ? num(year.refuelLitres, 1) : "—", "литров заправлено"},
-                {year.costKnown ? money(year.cost) : "—", "стоимость топлива"},
+                {String.valueOf(year.refuels), "количество заправок"},
         };
         LinearLayout tileRow = null;
         for (int i = 0; i < tiles.length; i++) {
@@ -221,7 +225,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         titleRow.addView(archive);
         months.addView(titleRow, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         months.addView(Ui.label(this, 13, palette.muted, false,
-                "Пробег, поездки, время, средний расход, литры и стоимость заправок."));
+                "Пробег, поездки, время, средний расход, объём заправок."));
         gapIn(months, 8);
 
         int currentMonth = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
@@ -251,7 +255,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
                 + (Float.isNaN(year.avgSpeed()) ? "" : " · " + num(year.avgSpeed(), 0) + " км/ч"));
         totalLine(totals, "Расход", (Float.isNaN(year.l100()) ? "—" : num(year.l100(), 1) + " л/100")
                 + " · " + (year.refuelLitres > 0 ? num(year.refuelLitres, 1) + " л заправлено" : "заправки не учтены"));
-        totalLine(totals, "Стоимость", year.costKnown ? money(year.cost) : "цены не введены");
         gapIn(totals, 10);
         totals.addView(Ui.label(this, 13, palette.muted, false,
                 "1 января прошлый год уходит в архив, текущий начинается с нуля. "
@@ -297,8 +300,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         LinearLayout right = Ui.column(this);
         right.setGravity(Gravity.END);
         right.addView(Ui.label(this, 22, palette.ink, true, num(month.km, 0) + " км"));
-        right.addView(Ui.label(this, 14, month.costKnown ? palette.accent : palette.muted, true,
-                month.costKnown ? money(month.cost) : "—"));
         row.addView(right);
         return row;
     }
@@ -386,63 +387,25 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
     // ---- car health --------------------------------------------------------
 
     private void buildHealth(TripArchive.Data data) {
-        if (demo) {
-            buildDemoHealth(data);
-            return;
-        }
         CarHealth health = car.health;
-        LinearLayout tyre = card();
-        tyre.addView(Ui.label(this, 20, palette.ink, true, "Давление шин"));
-        List<float[]> days = health.dailyPressures();
-        if (days.isEmpty()) {
-            tyre.addView(Ui.label(this, 16, palette.muted, false,
-                    "Данных пока нет: нужен один полный замер давления на холодную."));
-        } else {
-            float[] last = days.get(days.size() - 1);
-            tyre.addView(Ui.label(this, 18, palette.ink, false, String.format(Locale.getDefault(),
-                    "ПЛ %.1f · ПП %.1f · ЗЛ %.1f · ЗП %.1f бар",
-                    last[1], last[2], last[3], last[4])));
-            boolean bad = false;
-            for (int w = 1; w <= 4; w++) {
-                bad |= CarState.tyrePressureBad(last[w]);
-            }
-            tyre.addView(Ui.label(this, 14, bad ? 0xffff9a4d : palette.muted, false,
-                    (bad ? "Проверьте давление. " : "В норме. ")
-                            + "Записано дней: " + days.size() + "."));
-        }
-        content.addView(tyre);
-        gap(14);
-
-        LinearLayout battery = card();
-        battery.addView(Ui.label(this, 20, palette.ink, true, "АКБ"));
-        List<Float> volts = health.restingVolts();
-        if (volts.isEmpty()) {
-            battery.addView(Ui.label(this, 16, palette.muted, false,
-                    "Нет замеров перед запуском: ГУ включается уже при работающем моторе."));
-        } else {
-            StringBuilder values = new StringBuilder();
-            for (Float volt : volts.subList(Math.max(0, volts.size() - 8), volts.size())) {
-                values.append(values.length() == 0 ? "" : "  ").append(num(volt, 1));
-            }
-            battery.addView(Ui.label(this, 18, palette.ink, false,
-                    "Перед запуском, В: " + values));
-            String verdict = CarHealth.batteryVerdict(volts);
-            battery.addView(Ui.label(this, 14, verdict == null ? palette.muted : 0xffff9a4d, false,
-                    verdict == null ? (volts.size() < 5 ? "Мало замеров для вывода" : "В норме")
-                            : verdict));
-        }
-        content.addView(battery);
+        List<float[]> days = demo ? java.util.Arrays.asList(
+                new float[]{0, 2.3f, 2.3f, 2.3f, 2.4f},
+                new float[]{1, 2.3f, 2.4f, 2.2f, 2.4f},
+                new float[]{2, 2.3f, 2.3f, 2.2f, 2.4f}) : health.dailyPressures();
+        List<Float> volts = demo ? java.util.Arrays.asList(12.4f, 12.5f, 12.3f, 12.6f, 12.4f, 12.5f)
+                : health.restingVolts();
+        content.addView(new HealthPanel(this, palette, days, volts));
         gap(14);
 
         LinearLayout service = card();
         service.addView(Ui.label(this, 20, palette.ink, true, "ТО и сезон"));
-        int at = health.serviceAtKm();
-        int interval = health.serviceIntervalKm();
+        int at = demo ? 60000 : health.serviceAtKm();
+        int interval = demo ? 15000 : health.serviceIntervalKm();
         if (at <= 0) {
             service.addView(Ui.label(this, 16, palette.muted, false,
                     "Следующее ТО не задано. Укажите его в Настройках."));
         } else {
-            float odo = car.car.state().odometerKm;
+            float odo = demo ? 48000 : car.car.state().odometerKm;
             String left = Float.isNaN(odo) || odo <= 0
                     ? "—" : Math.round(at - odo) + " км";
             service.addView(Ui.label(this, 17, palette.ink, false,
@@ -450,7 +413,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
             service.addView(Ui.label(this, 14, palette.muted, false,
                     "Интервал: " + interval + " км."));
         }
-        String tyres = health.tyres();
+        String tyres = demo ? CarHealth.TYRES_WINTER : health.tyres();
         service.addView(Ui.label(this, 17, palette.ink, false,
                 "Резина: " + (CarHealth.TYRES_WINTER.equals(tyres) ? "зимняя"
                         : CarHealth.TYRES_SUMMER.equals(tyres) ? "летняя" : "не указана")));
@@ -460,42 +423,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         LinearLayout note = card();
         note.addView(Ui.label(this, 20, palette.ink, true, "Поездки и статистика"));
         note.addView(Ui.label(this, 14, palette.muted, false,
-                "Поездки и заправки за " + data.year.year + " — на вкладке «Поездки»; "
-                        + "месячные итоги — на вкладке «Статистика»."));
-        content.addView(note);
-    }
-
-    private void buildDemoHealth(TripArchive.Data data) {
-        LinearLayout tyre = card();
-        tyre.addView(Ui.label(this, 20, palette.ink, true, "Давление шин"));
-        tyre.addView(Ui.label(this, 18, palette.ink, false,
-                "ПЛ 2.3 · ПП 2.3 · ЗЛ 2.2 · ЗП 2.4 бар"));
-        tyre.addView(Ui.label(this, 14, palette.muted, false,
-                "В норме. Записано дней: 18."));
-        content.addView(tyre);
-        gap(14);
-
-        LinearLayout battery = card();
-        battery.addView(Ui.label(this, 20, palette.ink, true, "АКБ"));
-        battery.addView(Ui.label(this, 18, palette.ink, false,
-                "Перед запуском, В: 12.4  12.5  12.3  12.6  12.4  12.5"));
-        battery.addView(Ui.label(this, 14, palette.muted, false, "В норме"));
-        content.addView(battery);
-        gap(14);
-
-        LinearLayout service = card();
-        service.addView(Ui.label(this, 20, palette.ink, true, "ТО и сезон"));
-        service.addView(Ui.label(this, 17, palette.ink, false,
-                "Следующее ТО: 60 000 км · осталось 12 000 км"));
-        service.addView(Ui.label(this, 14, palette.muted, false, "Интервал: 15 000 км."));
-        service.addView(Ui.label(this, 17, palette.ink, false, "Резина: зимняя"));
-        content.addView(service);
-        gap(14);
-
-        LinearLayout note = card();
-        note.addView(Ui.label(this, 20, palette.ink, true, "Поездки и статистика"));
-        note.addView(Ui.label(this, 14, palette.muted, false,
-                "Поездки и заправки за " + data.year.year + " — на вкладке «Поездки»; "
+                "Поездки за " + data.year.year + " — на вкладке «Поездки»; "
                         + "месячные итоги — на вкладке «Статистика»."));
         content.addView(note);
     }
@@ -539,8 +467,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
 
     private LinearLayout card() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(palette.card, Ui.dp(this, 20),
-                Ui.dp(this, 1), palette.line));
+        card.setBackground(Ui.surface(this, palette, 20));
         int pad = Ui.dp(this, 16);
         card.setPadding(pad, pad, pad, pad);
         card.setLayoutParams(Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -549,8 +476,7 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
 
     private View tile(String value, String caption) {
         LinearLayout tile = Ui.column(this);
-        tile.setBackground(Ui.round(palette.card, Ui.dp(this, 16),
-                Ui.dp(this, 1), palette.line));
+        tile.setBackground(Ui.surface(this, palette, 16));
         int pad = Ui.dp(this, 12);
         tile.setPadding(pad, pad, pad, pad);
         tile.addView(Ui.label(this, 26, palette.ink, true, value), Ui.wrap());
@@ -603,13 +529,6 @@ public final class StatsActivity extends Activity implements TripLog.Listener {
         // The rest of the launcher is Russian; force the same decimal comma
         // and thousands separator even when the head unit's locale is English.
         return String.format(new Locale("ru", "RU"), "%,." + digits + "f", value);
-    }
-
-    private static String money(float value) {
-        if (value <= 0f) {
-            return "—";
-        }
-        return String.format(new Locale("ru", "RU"), "%,.0f ₽", value);
     }
 
     private static String duration(long minutes) {

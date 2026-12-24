@@ -1,7 +1,9 @@
 package com.haval.launcher;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.widget.ImageView;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -52,12 +54,48 @@ final class Ui {
         return drawable;
     }
 
+    static int mix(int a, int b, float t) {
+        return Color.rgb(Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),
+                Math.round(Color.green(a) * (1 - t) + Color.green(b) * t),
+                Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
+    }
+
+    static int alpha(int color, int opacity) {
+        return (color & 0x00ffffff) | (opacity << 24);
+    }
+
+    static GradientDrawable surface(Context c, ThemeStore.Palette p, int radius) {
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{alpha(p.card, 244), alpha(p.card, p.light ? 198 : 218)});
+        bg.setCornerRadius(dp(c, radius));
+        bg.setStroke(Math.max(1, dp(c, .8f)), p.light ? 0xddffffff : 0x24ffffff);
+        return bg;
+    }
+
+    static ImageView icon(Context c, int res, int color, int size) {
+        ImageView icon = new ImageView(c);
+        icon.setImageResource(res);
+        icon.setColorFilter(color);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(c, size), dp(c, size)));
+        return icon;
+    }
+
+    static ImageView badge(Context c, int res, int color) {
+        ImageView icon = icon(c, res, Color.WHITE, 28);
+        int inset = dp(c, 4);
+        icon.setPadding(inset, inset, inset, inset);
+        icon.setBackground(round(color, dp(c, 9)));
+        return icon;
+    }
+
     static TextView text(Context context, int sizeSp, int color, boolean bold) {
         TextView view = new TextView(context);
         view.setTextColor(color);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(9f, sizeSp * scale(context)));
         if (bold) {
-            view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
+            view.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,
+                    sizeSp >= 22 ? 650 : 550, false));
+            view.setLetterSpacing(-0.018f);
         }
         return view;
     }

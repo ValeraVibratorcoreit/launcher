@@ -16,7 +16,7 @@ import android.widget.FrameLayout;
  * alerts are shown like any other message here; their persistent marker lives
  * on the home screen.
  *
- * <p>Needs "draw over other apps" (the same permission as the floating button).
+ * <p>Needs "draw over other apps".
  */
 final class IslandOverlay {
 

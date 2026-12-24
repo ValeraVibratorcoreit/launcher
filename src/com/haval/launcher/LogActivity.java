@@ -24,8 +24,8 @@ import java.util.Locale;
 
 /**
  * Trip and fuel journal: this month's figures, a chart of the last eight
- * weeks (distance as bars, consumption as dots), refuels with litres and price
- * the person can fill in, the recent trips, and the slow car-health data
+ * weeks (distance as bars, consumption as dots), refuels with litres the
+ * person can correct, the recent trips, and the slow car-health data
  * (cold tyre pressures, battery before start).
  */
 public final class LogActivity extends Activity implements TripLog.Listener {
@@ -40,7 +40,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         car = Car.get(this);
         palette = new ThemeStore(this).resolve(car.car.state());
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(palette.bg);
+        scroll.setBackground(new Wallpaper(palette));
         content = Ui.column(this);
         int pad = Ui.dp(this, 18);
         content.setPadding(pad, pad, pad, pad);
@@ -84,30 +84,11 @@ public final class LogActivity extends Activity implements TripLog.Listener {
 
         TripLog log = car.trips;
         long monthStart = monthStart();
-        float cpk = log.costPerKm();
-        float spend = log.monthSpend();
-        View[] tiles = {
-                tile(fmt(log.kmSince(monthStart), 0), "км за месяц"),
-                tile(fmt(log.l100(30), 1), "л/100 за 30 дней"),
-                tile(Float.isNaN(cpk) ? "—" : String.format(Locale.getDefault(), "%.1f ₽", cpk),
-                        "за километр"),
-                tile(spend > 0 ? Math.round(spend) + " ₽" : "—", "топливо за месяц"),
-        };
-        // Four in a row on the head unit, two by two on a narrow screen.
-        int perRow = Ui.isPortrait(this) ? 2 : 4;
-        LinearLayout row = null;
-        for (int i = 0; i < tiles.length; i++) {
-            if (i % perRow == 0) {
-                if (row != null) {
-                    gap(10);
-                }
-                row = Ui.row(this);
-                content.addView(row, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
-            } else {
-                row.addView(Ui.gap(this, Ui.dp(this, 10)));
-            }
-            row.addView(tiles[i], Ui.weightW(1f));
-        }
+        LinearLayout row = Ui.row(this);
+        row.addView(tile(fmt(log.kmSince(monthStart), 0), "км за месяц"), Ui.weightW(1f));
+        row.addView(Ui.gap(this, Ui.dp(this, 10)));
+        row.addView(tile(fmt(log.l100(30), 1), "л/100 за 30 дней"), Ui.weightW(1f));
+        content.addView(row, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         gap(16);
 
         LinearLayout chartCard = card();
@@ -128,7 +109,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         fuelHead.addView(tank);
         fuel.addView(fuelHead, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         fuel.addView(Ui.label(this, 14, palette.muted, false,
-                "Определяются сами по росту уровня топлива. Тап — указать литры и цену с чека."));
+                "Определяются сами по росту уровня топлива. Тап — поправить объём."));
         List<TripLog.Refuel> refuels = log.refuels();
         if (refuels.isEmpty()) {
             fuel.addView(Ui.label(this, 17, palette.muted, false, "Пока не было"));
@@ -151,7 +132,8 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         content.addView(tripsCard);
         gap(16);
 
-        content.addView(healthCard());
+        content.addView(new HealthPanel(this, palette, car.health.dailyPressures(),
+                car.health.restingVolts()));
     }
 
     private View refuelRow(final TripLog.Refuel r) {
@@ -162,8 +144,6 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         row.addView(Ui.label(this, 18, palette.ink, false,
                 litres + "  ·  " + Math.round(r.fromPct) + " → " + Math.round(r.toPct) + " %"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(Ui.label(this, 18, r.price > 0 ? palette.accent : palette.muted, true,
-                r.price > 0 ? Math.round(r.total()) + " ₽" : "цена?"));
         row.setOnClickListener(v -> editRefuel(r));
         return row;
     }
@@ -180,64 +160,31 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         return row;
     }
 
-    private View healthCard() {
-        LinearLayout card = card();
-        card.addView(Ui.label(this, 20, palette.ink, true, "Состояние"));
-        List<float[]> days = car.health.dailyPressures();
-        if (days.isEmpty()) {
-            card.addView(Ui.label(this, 16, palette.muted, false, "Давление шин: данных пока нет"));
-        } else {
-            float[] last = days.get(days.size() - 1);
-            card.addView(Ui.label(this, 17, palette.ink, false, String.format(Locale.getDefault(),
-                    "Давление на холодную (последнее): ПЛ %.1f · ПП %.1f · ЗЛ %.1f · ЗП %.1f бар",
-                    last[1], last[2], last[3], last[4])));
-            card.addView(Ui.label(this, 14, palette.muted, false,
-                    "Записано дней: " + days.size() + ". Медленную утечку видно через 3+ дня."));
-        }
-        gapIn(card, 8);
-        List<Float> volts = car.health.restingVolts();
-        if (volts.isEmpty()) {
-            card.addView(Ui.label(this, 16, palette.muted, false,
-                    "АКБ: нет замеров перед запуском (ГУ включается уже при работающем моторе?)"));
-        } else {
-            StringBuilder s = new StringBuilder();
-            for (Float v : volts.subList(Math.max(0, volts.size() - 8), volts.size())) {
-                s.append(s.length() == 0 ? "" : "  ").append(fmt(v, 1));
-            }
-            card.addView(Ui.label(this, 17, palette.ink, false,
-                    "АКБ перед запуском, В: " + s));
-            String verdict = CarHealth.batteryVerdict(volts);
-            card.addView(Ui.label(this, 14, verdict == null ? palette.muted : 0xffff9a4d, false,
-                    verdict == null ? (volts.size() < 5 ? "Мало замеров для вывода" : "В норме")
-                            : verdict));
-        }
-        return card;
-    }
-
     private void editRefuel(final TripLog.Refuel r) {
         LinearLayout form = Ui.column(this);
         int pad = Ui.dp(this, 20);
         form.setPadding(pad, pad / 2, pad, 0);
         final EditText litres = field(fmt(r.litres, 1), "Литры");
-        final EditText price = field(r.price > 0 ? fmt(r.price, 2)
-                : (car.trips.lastPrice() > 0 ? fmt(car.trips.lastPrice(), 2) : ""), "Цена за литр, ₽");
         form.addView(Ui.label(this, 15, 0xff888888, false, "Литры"));
         form.addView(litres);
-        form.addView(Ui.label(this, 15, 0xff888888, false, "Цена за литр, ₽"));
-        form.addView(price);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Заправка " + date(r.time, "d MMM HH:mm"))
                 .setView(form)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    car.trips.updateRefuel(r, number(litres), number(price));
-                    render();
-                })
+                .setPositiveButton("Сохранить", null)
                 .setNeutralButton("Удалить", (d, w) -> {
                     car.trips.deleteRefuel(r);
                     render();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!car.trips.updateRefuel(r, number(litres))) {
+                litres.setError("Введите объём от 0,1 до " + car.trips.tankLitres() + " л");
+                return;
+            }
+            dialog.dismiss();
+            render();
+        });
     }
 
     private void editTank() {
@@ -246,18 +193,25 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         int pad = Ui.dp(this, 20);
         form.setPadding(pad, pad / 2, pad, 0);
         form.addView(litres);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Объём бака, л")
                 .setView(form)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    float v = number(litres);
-                    if (v >= 20 && v <= 150) {
-                        car.trips.setTankLitres(Math.round(v));
-                    }
-                    render();
-                })
+                .setPositiveButton("Сохранить", null)
                 .setNegativeButton("Отмена", null)
                 .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            float value = number(litres);
+            if (Float.isNaN(value) || Float.isInfinite(value) || value < 20f || value > 150f) {
+                litres.setError("Допустимо от 20 до 150 л");
+                return;
+            }
+            if (!car.trips.setTankLitres(Math.round(value))) {
+                litres.setError("Допустимо от 20 до 150 л");
+                return;
+            }
+            dialog.dismiss();
+            render();
+        });
     }
 
     private EditText field(String value, String hint) {
@@ -270,9 +224,9 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         return e;
     }
 
-    private static float number(EditText e) {
+    private static float number(EditText input) {
         try {
-            return Float.parseFloat(e.getText().toString().trim().replace(',', '.'));
+            return Float.parseFloat(input.getText().toString().trim().replace(',', '.'));
         } catch (NumberFormatException empty) {
             return 0f;
         }
@@ -282,7 +236,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
 
     private View tile(String value, String caption) {
         LinearLayout t = Ui.column(this);
-        t.setBackground(Ui.round(palette.card, Ui.dp(this, 18), Ui.dp(this, 1), palette.line));
+        t.setBackground(Ui.surface(this, palette, 18));
         int pad = Ui.dp(this, 14);
         t.setPadding(pad, pad, pad, pad);
         t.addView(Ui.label(this, 28, palette.ink, true, value), Ui.wrap());
@@ -292,7 +246,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
 
     private LinearLayout card() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(palette.card, Ui.dp(this, 22), Ui.dp(this, 1), palette.line));
+        card.setBackground(Ui.surface(this, palette, 22));
         int pad = Ui.dp(this, 18);
         card.setPadding(pad, pad, pad, pad);
         card.setLayoutParams(Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -327,10 +281,6 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         content.addView(Ui.gap(this, Ui.dp(this, dp)));
     }
 
-    private void gapIn(LinearLayout parent, int dp) {
-        parent.addView(Ui.gap(this, Ui.dp(this, dp)));
-    }
-
     private static long monthStart() {
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.set(java.util.Calendar.DAY_OF_MONTH, 1);
@@ -348,7 +298,7 @@ public final class LogActivity extends Activity implements TripLog.Listener {
         if (Float.isNaN(v)) {
             return "—";
         }
-        return String.format(Locale.getDefault(), "%." + digits + "f", v);
+        return String.format(Locale.US, "%." + digits + "f", v).replace('.', ',');
     }
 
     /** Eight weeks: km as bars, l/100 as dots on its own scale. */

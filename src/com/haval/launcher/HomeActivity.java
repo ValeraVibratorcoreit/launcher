@@ -36,7 +36,7 @@ import java.util.Locale;
  *   <li>Header: driver's seat heat at the left edge, clock, temperatures,
  *       editor / settings / diagnostics, passenger's seat heat at the right edge.</li>
  *   <li>Cards on an editable grid ({@link BoardLayout}): vehicle, radio &amp;
- *       music, weather, trip. "✎ Экран" opens the layout editor.</li>
+ *       music, weather, trip. The grid button opens the layout editor.</li>
  *   <li>The notification island ({@link IslandView}) for alerts and events
  *       from {@link Car}; its place and size are part of the layout.</li>
  *   <li>The editable app dock.</li>
@@ -50,6 +50,7 @@ public final class HomeActivity extends Activity
         Car.EventListener, BoardLayout.Listener {
 
     private static final int REQUEST_ADD_APP = 101;
+    private static final int DOCK_HEIGHT = 94;
 
     /** Testing path: {@code adb shell am start -n com.haval.launcher/.HomeActivity --ez show_screensaver true}. */
     static final String EXTRA_SHOW_SCREENSAVER = "show_screensaver";
@@ -88,7 +89,7 @@ public final class HomeActivity extends Activity
     private WeatherService weather;
     private DockStore dockStore;
     private LayoutStore layoutStore;
-    private boolean editMode;
+    private boolean dockEditing;
 
     private int bg, cardColor, soft, line, ink, muted, accent;
 
@@ -96,6 +97,7 @@ public final class HomeActivity extends Activity
     private FrameLayout frame;
     private BoardLayout board;
     private IslandView island;
+    private final Runnable clusterLightChange = () -> applyLightState(car.car.state());
     private View dockView;
     private LinearLayout editorBar;
     private LinearLayout hiddenChips;
@@ -129,9 +131,11 @@ public final class HomeActivity extends Activity
     private boolean lastTrackPlaying;
     private TextView radioNameView, radioWaveView, radioRtView, radioBandView;
     private RadioScaleView radioScale;
+    private MediaButton radioPlayBtn;
+    private ImageView doorLockBadge;
     private MediaButton mediaPlayBtn;
     private RadioPresets radioPresets;
-    private LinearLayout presetRow;
+    private final LinearLayout[] presetRows = new LinearLayout[2];
     private String presetSig = "";
     private ImageView mediaArt;
     private TextView mediaTitle, mediaArtist, mediaApp;
@@ -288,7 +292,7 @@ public final class HomeActivity extends Activity
             }
             EventJournal.record("лаунчер", "возврат на передний план: " + why);
             // Re-assert immersive mode and ask the window for focus; then the
-            // same startActivity path the floating button uses.
+            // same startActivity path as the steering-wheel shortcut.
             hideStatusBarShade();
             getWindow().getDecorView().requestFocus();
             HomeLauncher.launchNow(this, "фокус: " + why);
@@ -405,9 +409,11 @@ public final class HomeActivity extends Activity
             return;
         }
         clock.post(clockTick);
+        WheelKeyService.sync(this, car.wheel.homeButton());
         // Each subsystem attaches independently: a bug in one must never take
         // the whole home screen down with it.
         startSafely("car", () -> car.car.addListener(this));
+        startSafely("cluster lamps", () -> car.clusterLamps.addListener(clusterLightChange));
         startSafely("radio", () -> car.radio.addListener(this));
         startSafely("seats", () -> car.seats.addListener(this));
         startSafely("media", () -> car.media.addListener(this));
@@ -434,6 +440,7 @@ public final class HomeActivity extends Activity
         if (layoutEditing) {
             exitEditor(true);
         }
+        dockEditing = false;
         // The parking screen belongs to the visible home screen. On a rotation
         // it is recreated from the saved state instead (isChangingConfigurations).
         if (isChangingConfigurations()) {
@@ -447,6 +454,7 @@ public final class HomeActivity extends Activity
         }
         clock.removeCallbacks(clockTick);
         startSafely("car.stop", () -> car.car.removeListener(this));
+        car.clusterLamps.removeListener(clusterLightChange);
         startSafely("radio.stop", () -> car.radio.removeListener(this));
         startSafely("seats.stop", () -> car.seats.removeListener(this));
         startSafely("media.stop", () -> car.media.removeListener(this));
@@ -486,7 +494,9 @@ public final class HomeActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (layoutEditing) {
+        if (dockEditing) {
+            setDockEditing(false);
+        } else if (layoutEditing) {
             exitEditor(false);
         }
         // A launcher does not exit on Back.
@@ -629,7 +639,7 @@ public final class HomeActivity extends Activity
         if (uiBroken || car == null) {
             return;
         }
-        if (!ScreensaverConfig.enabled(this)) {
+        if (dockEditing || layoutEditing || !ScreensaverConfig.enabled(this)) {
             parkedSinceMs = -1L;
             hideScreensaverNow();
             return;
@@ -729,10 +739,13 @@ public final class HomeActivity extends Activity
         root.addView(board, rowParams(0, 1f));
         root.addView(spacer(dp(10)));
         dockView = buildDock();
-        root.addView(dockView, rowParams(dp(124), 0f));
+        LinearLayout.LayoutParams dockParams = rowParams(dp(DOCK_HEIGHT), 0f);
+        dockParams.gravity = Gravity.CENTER_HORIZONTAL;
+        dockParams.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        root.addView(dockView, dockParams);
 
         frame = new FrameLayout(this);
-        frame.setBackgroundColor(bg);
+        frame.setBackground(new Wallpaper(palette));
         frame.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -741,7 +754,7 @@ public final class HomeActivity extends Activity
         editorBar.setClickable(true);
         FrameLayout.LayoutParams barP = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Ui.isPortrait(this) ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(124),
+                dp(DOCK_HEIGHT),
                 Gravity.BOTTOM);
         barP.leftMargin = pad;
         barP.rightMargin = pad;
@@ -861,94 +874,107 @@ public final class HomeActivity extends Activity
     }
 
     private View buildHeader() {
-        boolean portrait = Ui.isPortrait(this);
-        clockView = text(46, ink, true);
+        float width = getResources().getDisplayMetrics().widthPixels * 100f / dp(100);
+        boolean narrow = width < 870;
+        clockView = text(37, ink, true);
         clockView.setSingleLine(true);
         clockView.setIncludeFontPadding(false);
-        dateView = text(18, muted, false);
+        dateView = text(14, ink, false);
         dateView.setSingleLine(true);
-        LinearLayout left = Ui.column(this);
-        left.addView(clockView, Ui.wrap());
-        left.addView(dateView, Ui.wrap());
-        // Long-press the clock: demo of the notification island.
-        left.setOnLongClickListener(v -> {
+        dateView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout clockBox = Ui.column(this);
+        clockBox.addView(clockView, Ui.wrap());
+        clockBox.addView(dateView, Ui.wrap());
+        clockBox.setOnLongClickListener(v -> {
             runIslandDemo();
             return true;
         });
 
         LinearLayout header = Ui.row(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        if (!portrait) {
-            // Driver's seat heat at the driver's (left) edge, passenger's at the
-            // right edge — each within reach of whoever sits on that side.
+        if (!narrow) {
             header.addView(buildSeatPill(true));
-            header.addView(spacerH(dp(16)));
+            header.addView(spacerH(dp(14)));
         }
-        header.addView(left);
-        header.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
-
-        tempOutsideView = text(24, ink, true);
-        tempOutsideView.setText("—°");
-        tempInsideView = text(24, ink, true);
-        tempInsideView.setText("—°");
-        LinearLayout shade = Ui.row(this);
-        shade.setGravity(Gravity.CENTER_VERTICAL);
-        shade.setBackground(Ui.round(soft, dp(999), dp(1), line));
-        int shx = dp(16);
-        shade.setPadding(shx, dp(8), shx, dp(8));
-        shade.addView(makeShadeLabel(portrait ? "Нар." : "Снаружи"));
-        shade.addView(spacerH(dp(8)));
-        shade.addView(tempOutsideView);
-        shade.addView(spacerH(dp(14)));
-        shade.addView(divider());
-        shade.addView(spacerH(dp(14)));
-        shade.addView(makeShadeLabel(portrait ? "Сал." : "Салон"));
-        shade.addView(spacerH(dp(8)));
-        shade.addView(tempInsideView);
-        header.addView(shade);
+        header.addView(clockBox, Ui.weightW(1));
+        LinearLayout temperatures = Ui.row(this);
+        temperatures.setBackground(Ui.surface(this, palette, 19));
+        temperatures.setPadding(dp(14), dp(5), dp(14), dp(5));
+        tempOutsideView = temperature(temperatures, "Снаружи");
+        temperatures.addView(spacerH(dp(12)));
+        temperatures.addView(divider());
+        temperatures.addView(spacerH(dp(12)));
+        tempInsideView = temperature(temperatures, "Салон");
+        if (width >= 540) header.addView(temperatures);
+        LinearLayout actions = Ui.row(this);
+        actions.setBackground(Ui.surface(this, palette, 19));
+        actions.addView(tool(R.drawable.ic_layout, "Редактор экрана", this::enterEditor));
+        actions.addView(tool(R.drawable.ic_stats, "Статистика",
+                () -> safeStart(new Intent(this, StatsActivity.class))));
+        actions.addView(tool(R.drawable.ic_diagnostics, "Диагностика",
+                () -> safeStart(new Intent(this, DiagnosticsActivity.class))));
+        actions.addView(tool(R.drawable.ic_settings, "Настройки",
+                () -> safeStart(new Intent(this, SettingsActivity.class))));
         header.addView(spacerH(dp(10)));
-
-        header.addView(pill("✎", this::enterEditor));
-        header.addView(spacerH(dp(8)));
-        header.addView(pill("⚙", () -> safeStart(new Intent(this, SettingsActivity.class))));
-        header.addView(spacerH(dp(8)));
-        if (!portrait) {
-            header.addView(pill("Стат", () -> safeStart(new Intent(this, StatsActivity.class))));
-            header.addView(spacerH(dp(8)));
-        }
-        header.addView(pill("Диаг", () -> safeStart(new Intent(this, DiagnosticsActivity.class))));
-        if (!portrait) {
-            header.addView(spacerH(dp(16)));
+        header.addView(actions);
+        if (!narrow) {
+            header.addView(spacerH(dp(12)));
             header.addView(buildSeatPill(false));
             return header;
         }
         LinearLayout column = Ui.column(this);
         column.addView(header, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout seatRow = Ui.row(this);
-        seatRow.addView(buildSeatPill(true));
-        seatRow.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
-        seatRow.addView(buildSeatPill(false));
-        LinearLayout.LayoutParams sp = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
-        sp.topMargin = dp(10);
-        column.addView(seatRow, sp);
+        LinearLayout seats = Ui.row(this);
+        seats.addView(buildSeatPill(true));
+        seats.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        if (width < 540) {
+            seats.addView(temperatures);
+            seats.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        }
+        seats.addView(buildSeatPill(false));
+        LinearLayout.LayoutParams lp = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        column.addView(seats, lp);
         return column;
     }
 
+    private TextView temperature(LinearLayout parent, String title) {
+        LinearLayout col = Ui.column(this);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(Ui.label(this, 12, muted, false, title));
+        TextView value = text(20, ink, true);
+        value.setIncludeFontPadding(false);
+        col.addView(value);
+        parent.addView(col, Ui.wrap());
+        return value;
+    }
+
+    private View tool(int icon, String name, Runnable handler) {
+        ImageView button = Ui.icon(this, icon, ink, 48);
+        int p = dp(12);
+        button.setPadding(p, p, p, p);
+        button.setContentDescription(name);
+        button.setTooltipText(name);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(tint(accent, 60)), null,
+                Ui.round(Color.WHITE, dp(16))));
+        button.setOnClickListener(v -> handler.run());
+        return button;
+    }
+
     /**
-     * Compact seat-heating control: flame + seat name + three level bars.
+     * Compact seat-heating control: seat icon + seat name + three level bars.
      * Tap steps 0→1→2→3→0, long-press switches straight off.
      */
     private View buildSeatPill(final boolean driver) {
         final LinearLayout pill = Ui.row(this);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         int ph = dp(14);
-        pill.setPadding(ph, dp(6), ph, dp(6));
-        final TextView flame = text(26, muted, false);
-        flame.setText("♨");
+        pill.setPadding(ph, dp(9), ph, dp(9));
+        final ImageView flame = Ui.icon(this, R.drawable.ic_seat, muted, 25);
         pill.addView(flame);
         pill.addView(spacerH(dp(8)));
         LinearLayout col = Ui.column(this);
-        final TextView name = text(16, muted, true);
+        final TextView name = text(14, muted, true);
         name.setText(driver ? "Водитель" : "Пассажир");
         name.setSingleLine(true);
         col.addView(name, Ui.wrap());
@@ -956,7 +982,7 @@ public final class HomeActivity extends Activity
         final View[] seg = new View[SeatHeatController.MAX_LEVEL];
         for (int i = 0; i < seg.length; i++) {
             seg[i] = new View(this);
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(18), dp(7));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(18), dp(4));
             sp.rightMargin = dp(4);
             bars.addView(seg[i], sp);
         }
@@ -972,9 +998,10 @@ public final class HomeActivity extends Activity
         seatBinders.add(() -> {
             int level = car.seats.state().level(driver);
             boolean on = level > 0;
-            pill.setBackground(Ui.round(on ? tint(HEAT, 40) : soft, dp(999), dp(1),
-                    on ? HEAT : line));
-            flame.setTextColor(on ? HEAT : muted);
+            pill.setBackground(on ? Ui.round(Ui.mix(cardColor, HEAT, .18f), dp(19), dp(1), HEAT)
+                    : Ui.surface(this, palette, 19));
+            pill.setContentDescription("Подогрев сиденья, " + name.getText() + ", уровень " + level);
+            flame.setColorFilter(on ? HEAT : muted);
             name.setTextColor(on ? HEAT : ink);
             for (int i = 0; i < seg.length; i++) {
                 seg[i].setBackground(Ui.round(i < level ? HEAT : line, dp(3)));
@@ -987,12 +1014,6 @@ public final class HomeActivity extends Activity
         for (Runnable binder : seatBinders) {
             binder.run();
         }
-    }
-
-    private TextView makeShadeLabel(String label) {
-        TextView view = text(16, muted, false);
-        view.setText(label);
-        return view;
     }
 
     private View divider() {
@@ -1008,6 +1029,8 @@ public final class HomeActivity extends Activity
         LinearLayout card = card();
 
         LinearLayout titleRow = Ui.row(this);
+        titleRow.addView(Ui.badge(this, R.drawable.ic_car, 0xff1976eb));
+        titleRow.addView(spacerH(dp(8)));
         titleRow.addView(cardTitle("Автомобиль"), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         driveModeView = text(18, accent, true);
@@ -1016,21 +1039,31 @@ public final class HomeActivity extends Activity
         driveModeView.setBackground(Ui.round(tint(accent, 36), dp(999)));
         driveModeView.setVisibility(View.GONE);
         titleRow.addView(driveModeView);
+        titleRow.addView(spacerH(dp(8)));
+        doorLockBadge = new ImageView(this);
+        doorLockBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int lockPadding = dp(6);
+        doorLockBadge.setPadding(lockPadding, lockPadding, lockPadding, lockPadding);
+        titleRow.addView(doorLockBadge, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        renderDoorLock(car.car.state());
+        card.setOnClickListener(v -> safeStart(new Intent(this, StatsActivity.class)
+                .putExtra(StatsActivity.EXTRA_TAB, StatsActivity.TAB_HEALTH)));
         card.addView(titleRow);
 
-        // Tyres as real text beside the car so they stay large on any card size.
+        // Keep the front and rear readings aligned with their wheels.
         LinearLayout body = Ui.row(this);
         body.setGravity(Gravity.CENTER_VERTICAL);
-        body.addView(tyreColumn(0, 2, Gravity.START));
+        body.addView(tyreColumn(0, 2));
         carPanel = new CarPanelView(this, car.car.state());
         carPanel.setPalette(palette);
+        carPanel.setOnClickListener(v -> card.performClick());
         carPanel.setOnLongClickListener(v -> {
             carPanel.toggleDemo();
             return true;
         });
         body.addView(carPanel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        body.addView(tyreColumn(1, 3, Gravity.END));
+        body.addView(tyreColumn(1, 3));
         card.addView(body, Ui.weightV(1f));
 
         // No text caption under the car: low/high beam, indicators and hazard
@@ -1046,34 +1079,14 @@ public final class HomeActivity extends Activity
         return card;
     }
 
-    /** Front tyre on top, rear at the bottom: pressure big, "бар · temp" under it. */
-    private View tyreColumn(int front, int rear, int gravity) {
+    private View tyreColumn(int front, int rear) {
         LinearLayout col = Ui.column(this);
-        col.setGravity(gravity | Gravity.CENTER_VERTICAL);
-        col.addView(tyreBlock(front, gravity), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1f));
-        col.addView(tyreBlock(rear, gravity), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1f));
-        col.setLayoutParams(new LinearLayout.LayoutParams(dp(92),
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        for (int wheel : new int[]{front, rear}) {
+            tyres[wheel] = new TyreGauge(this, palette, wheel, true);
+            col.addView(tyres[wheel], Ui.weightV(1));
+        }
+        col.setLayoutParams(new LinearLayout.LayoutParams(dp(83), ViewGroup.LayoutParams.MATCH_PARENT));
         return col;
-    }
-
-    private View tyreBlock(int wheel, int gravity) {
-        LinearLayout block = Ui.column(this);
-        block.setGravity(gravity | Gravity.CENTER_VERTICAL);
-        TextView pressure = text(36, ink, true);
-        pressure.setText("—");
-        pressure.setIncludeFontPadding(false);
-        pressure.setSingleLine(true);
-        TextView sub = text(16, muted, false);
-        sub.setText("бар");
-        sub.setSingleLine(true);
-        block.addView(pressure, Ui.wrap());
-        block.addView(sub, Ui.wrap());
-        tyrePressure[wheel] = pressure;
-        tyreSub[wheel] = sub;
-        return block;
     }
 
     /** Radio and third-party music share one card; chips switch the source. */
@@ -1127,38 +1140,40 @@ public final class HomeActivity extends Activity
         // Tapping the station name / wave opens the full-screen station list.
         LinearLayout info = Ui.column(this);
         LinearLayout top = Ui.row(this);
-        // The portrait radio cell is three rows high; these sizes are the
-        // largest that keep info + scale + five presets inside it after
-        // CardScaler, with the preset row fully visible (was clipped).
-        radioNameView = text(24, ink, true);
+        top.addView(Ui.badge(this, R.drawable.ic_radio, 0xffe54765));
+        top.addView(spacerH(dp(8)));
+        radioNameView = text(20, ink, true);
         radioNameView.setText("Радио");
         radioNameView.setSingleLine(true);
         radioNameView.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(radioNameView, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        radioBandView = text(18, ink, true);
+        radioBandView = text(15, accent, true);
         radioBandView.setText("FM / AM");
         int ph = dp(14);
         radioBandView.setPadding(ph, dp(6), ph, dp(6));
-        radioBandView.setBackground(Ui.round(soft, dp(999), dp(1), line));
+        radioBandView.setBackground(Ui.round(soft, dp(999)));
         radioBandView.setOnClickListener(v -> car.radio.toggleBand());
         top.addView(radioBandView);
         info.addView(top, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout waveRow = Ui.row(this);
-        radioWaveView = text(20, accent, true);
+        radioWaveView = text(Ui.isPortrait(this) ? 22 : 29, accent, true);
         radioWaveView.setText("FM · — МГц");
         radioWaveView.setSingleLine(true);
-        waveRow.addView(radioWaveView, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        waveRow.addView(Ui.label(this, 16, muted, false, "все станции ›"));
-        info.addView(waveRow, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
+        radioWaveView.setAutoSizeTextTypeUniformWithConfiguration(dp(14), dp(26), 1,
+                android.util.TypedValue.COMPLEX_UNIT_PX);
+        waveRow.addView(radioWaveView, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        waveRow.addView(spacerH(dp(8)));
+        waveRow.addView(Ui.label(this, 14, muted, false, "Станции ›"));
+        LinearLayout.LayoutParams wave = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
+        wave.topMargin = dp(2);
+        info.addView(waveRow, wave);
         radioScale = new RadioScaleView(this);
         radioScale.setColors(accent, muted, line);
-        // 32 dp, not 46: the three-row portrait card is the tightest layout and
-        // the scale only needs to show the tick row without clipping.
-        LinearLayout.LayoutParams scaleP = Ui.matchW(dp(32));
-        scaleP.topMargin = dp(1);
+        LinearLayout.LayoutParams scaleP = Ui.weightV(1);
+        scaleP.topMargin = dp(4);
+        scaleP.bottomMargin = dp(8);
         info.addView(radioScale, scaleP);
         radioRtView = text(17, muted, false);
         radioRtView.setSingleLine(true);
@@ -1166,23 +1181,45 @@ public final class HomeActivity extends Activity
         radioRtView.setVisibility(View.GONE);
         info.addView(radioRtView);
         info.setOnClickListener(v -> safeStart(new Intent(this, RadioActivity.class)));
-        pane.addView(info, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
+        pane.addView(info, Ui.weightV(1f));
 
-        pane.addView(new View(this), Ui.weightV(1f));
+        for (int row = 0; row < presetRows.length; row++) {
+            LinearLayout presets = Ui.row(this);
+            presets.setWeightSum(RadioPresets.SLOTS_PER_ROW);
+            LinearLayout.LayoutParams params = Ui.matchW(dp(43));
+            params.topMargin = dp(4);
+            pane.addView(presets, params);
+            presetRows[row] = presets;
+        }
 
-        // Five numbered presets replace the old prev / pause / next row. Short
-        // tap = tune the slot, long press = store the current station in it.
-        // Band switching stays on the header chip, the full station list stays
-        // behind the frequency line, so no radio function is lost.
-        presetRow = Ui.row(this);
-        presetRow.setWeightSum(RadioPresets.SLOTS);
-        // 56 dp fits number + frequency + optional RDS name at 1.0–1.3 font
-        // scale after CardScaler; the old 64 dp plus the 46 dp scale pushed the
-        // row past the three-row portrait cell and it drew over the card below.
-        LinearLayout.LayoutParams presetParams = Ui.matchW(dp(56));
-        presetParams.topMargin = dp(3);
-        pane.addView(presetRow, presetParams);
+        LinearLayout controls = Ui.row(this);
+        controls.setGravity(Gravity.CENTER);
+        MediaButton previous = new MediaButton(this, MediaButton.PREV, soft, ink);
+        radioPlayBtn = new MediaButton(this, MediaButton.PLAY, accent, bg);
+        MediaButton next = new MediaButton(this, MediaButton.NEXT, soft, ink);
+        previous.setContentDescription("Поиск предыдущей станции");
+        next.setContentDescription("Поиск следующей станции");
+        previous.setOnClickListener(v -> car.radio.seekDown());
+        next.setOnClickListener(v -> car.radio.seekUp());
+        radioPlayBtn.setOnClickListener(v -> {
+            car.radio.playPause();
+            renderRadioPlay(car.radio.info().playing);
+        });
+        controls.addView(previous, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        controls.addView(spacerH(dp(12)));
+        controls.addView(radioPlayBtn, new LinearLayout.LayoutParams(dp(64), dp(40)));
+        controls.addView(spacerH(dp(12)));
+        controls.addView(next, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(40));
+        controlsParams.topMargin = dp(9);
+        pane.addView(controls, controlsParams);
+        renderRadioPlay(car.radio.info().playing);
         return pane;
+    }
+
+    private void renderRadioPlay(boolean playing) {
+        radioPlayBtn.setType(playing ? MediaButton.PAUSE : MediaButton.PLAY);
+        radioPlayBtn.setContentDescription(playing ? "Пауза радио" : "Включить радио");
     }
 
     private LinearLayout buildMediaPane() {
@@ -1243,7 +1280,8 @@ public final class HomeActivity extends Activity
         StringBuilder sig = new StringBuilder().append(band).append('/').append(info.freqKhz);
         for (int slot = 1; slot <= RadioPresets.SLOTS; slot++) {
             int local = radioPresets.frequency(band, slot);
-            RadioController.Preset carPreset = local > 0 ? null : carPreset(info, slot);
+            RadioController.Preset carPreset = local > 0 || radioPresets.isCleared(band, slot)
+                    ? null : carPreset(info, slot);
             sig.append(',').append(slot).append(':')
                     .append(local)
                     .append('/').append(carPreset == null ? "" : carPreset.freqKhz)
@@ -1254,10 +1292,13 @@ public final class HomeActivity extends Activity
             return;
         }
         presetSig = sig.toString();
-        presetRow.removeAllViews();
+        for (LinearLayout row : presetRows) {
+            row.removeAllViews();
+        }
         for (int slot = 1; slot <= RadioPresets.SLOTS; slot++) {
             int local = radioPresets.frequency(band, slot);
-            RadioController.Preset carPreset = local > 0 ? null : carPreset(info, slot);
+            RadioController.Preset carPreset = local > 0 || radioPresets.isCleared(band, slot)
+                    ? null : carPreset(info, slot);
             int freq = local > 0 ? local : carPreset == null ? -1 : carPreset.freqKhz;
             String name = local > 0 ? radioPresets.name(band, slot)
                     : carPreset == null ? "" : carPreset.ps;
@@ -1268,8 +1309,7 @@ public final class HomeActivity extends Activity
             chip.setGravity(Gravity.CENTER);
             int ph = dp(3);
             chip.setPadding(ph, dp(2), ph, dp(2));
-            chip.setBackground(Ui.round(current ? tint(accent, 50) : soft, dp(14), dp(1),
-                    current ? accent : line));
+            chip.setBackground(Ui.round(current ? tint(accent, 50) : soft, dp(14)));
 
             TextView number = text(11, current ? accent : muted, true);
             number.setIncludeFontPadding(false);
@@ -1277,9 +1317,12 @@ public final class HomeActivity extends Activity
             number.setGravity(Gravity.CENTER);
             chip.addView(number, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            TextView freqView = text(empty ? 12 : 16, current ? accent : ink, true);
+            TextView freqView = text(empty ? 19 : 16, current ? accent : ink, true);
             freqView.setIncludeFontPadding(false);
-            freqView.setText(empty ? "+ назначить" : RadioController.formatFreq(band, freq));
+            freqView.setText(empty ? "+" : RadioController.formatFreq(band, freq));
+            if (empty) {
+                chip.setContentDescription("Назначить пресет " + slot);
+            }
             freqView.setGravity(Gravity.CENTER);
             freqView.setSingleLine(true);
             freqView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1303,10 +1346,10 @@ public final class HomeActivity extends Activity
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (slot < RadioPresets.SLOTS) {
+            if (slot % RadioPresets.SLOTS_PER_ROW != 0) {
                 lp.rightMargin = dp(6);
             }
-            presetRow.addView(chip, lp);
+            presetRows[(slot - 1) / RadioPresets.SLOTS_PER_ROW].addView(chip, lp);
         }
     }
 
@@ -1349,61 +1392,25 @@ public final class HomeActivity extends Activity
                 }).show();
     }
 
-    /**
-     * Writes a slot locally and mirrors it into the head unit's own favourite
-     * list when the adapter is reachable. The V35 {@code favorite_station_action}
-     * path is confirmed, but a rejected write rolls the local value back: a
-     * button that the car did not accept must not survive a launcher restart.
-     * With no adapter at all (the test phone) the local value is the feature.
-     */
+    /** Launcher presets are local and independent of the tuner's slot capacity. */
     private void assignPreset(int band, int slot, int freqKhz, String ps) {
         if (freqKhz <= 0) {
             return;
         }
-        int previousFreq = radioPresets.frequency(band, slot);
-        String previousName = radioPresets.name(band, slot);
         String name = ps == null ? "" : ps.trim();
         if (name.isEmpty()) {
             name = car.radio.info().nameOf(freqKhz);
         }
         radioPresets.save(band, slot, freqKhz, name);
-
-        boolean adapterPresent = car.hub.adapterPresent();
-        boolean acceptedByCar = adapterPresent
-                && car.radio.saveFreqTo(band, slot, freqKhz);
-        if (adapterPresent && !acceptedByCar) {
-            radioPresets.restore(band, slot, previousFreq, previousName);
-            EventJournal.record("радио", "пресет " + slot + " отклонён машиной, откат на "
-                    + (previousFreq > 0 ? RadioController.formatFreq(band, previousFreq)
-                    : "пустой слот"));
-            Toast.makeText(this, "Машина отклонила запись — слот не изменён",
-                    Toast.LENGTH_LONG).show();
-        } else {
-            String label = RadioController.formatFreq(band, freqKhz)
-                    + (band == RadioController.BAND_AM ? " кГц" : " МГц");
-            EventJournal.record("радио", "пресет " + slot + " = " + label
-                    + (acceptedByCar ? " (машина приняла)" : " (только локально)"));
-            island.show("Пресет " + slot,
-                    label + (acceptedByCar ? "" : " · сохранено локально"),
-                    accent, null);
-        }
+        String label = RadioController.formatFreq(band, freqKhz)
+                + (band == RadioController.BAND_AM ? " кГц" : " МГц");
+        island.show("Пресет " + slot, label, accent, null);
         presetSig = "";
         renderPresets(car.radio.info());
     }
 
     private void clearPreset(int band, int slot) {
-        int previousFreq = radioPresets.frequency(band, slot);
-        if (previousFreq <= 0) {
-            return;
-        }
         radioPresets.clear(band, slot);
-        // The confirmed remove form carries the frequency being removed; a
-        // failure here is not fatal because the local slot is the source of
-        // truth for these five buttons.
-        if (car.hub.adapterPresent()) {
-            car.radio.removePreset(band, slot, previousFreq);
-        }
-        EventJournal.record("радио", "пресет " + slot + " очищен");
         presetSig = "";
         renderPresets(car.radio.info());
     }
@@ -1422,41 +1429,38 @@ public final class HomeActivity extends Activity
         }
     }
 
-    private int mix(int base, int overlay, float ratio) {
-        int r = Math.round(Color.red(base) * (1 - ratio) + Color.red(overlay) * ratio);
-        int g = Math.round(Color.green(base) * (1 - ratio) + Color.green(overlay) * ratio);
-        int b = Math.round(Color.blue(base) * (1 - ratio) + Color.blue(overlay) * ratio);
-        return Color.rgb(r, g, b);
-    }
-
-    /** Today in one row; the full forecast opens full-screen on tap. */
     private View buildWeatherCard() {
         LinearLayout card = card();
         card.setGravity(Gravity.CENTER_VERTICAL);
         int season = seasonAccent();
-        card.setBackground(Ui.round(mix(cardColor, season, 0.1f), dp(22),
-                dp(1), mix(line, season, 0.4f)));
+        GradientDrawable sky = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{palette.light ? 0xff2255a0 : 0xff182c58,
+                        Ui.mix(palette.light ? 0xff2475b5 : 0xff244277, season, .22f)});
+        sky.setCornerRadius(dp(25));
+        sky.setStroke(Math.max(1, dp(.8f)), 0x55ffffff);
+        card.setBackground(sky);
+        card.setPadding(dp(13), dp(6), dp(13), dp(6));
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        weatherGlyphView = text(40, season, false);
-        weatherGlyphView.setText("—");
+        weatherGlyphView = text(34, Color.WHITE, false);
+        weatherGlyphView.setVisibility(View.GONE);
         row.addView(weatherGlyphView);
         row.addView(spacerH(dp(10)));
-        weatherTempView = text(46, ink, true);
-        weatherTempView.setText("—");
+        weatherTempView = text(38, Color.WHITE, true);
+        weatherTempView.setText("—°");
         weatherTempView.setIncludeFontPadding(false);
         row.addView(weatherTempView);
-        row.addView(spacerH(dp(14)));
+        row.addView(spacerH(dp(10)));
         LinearLayout info = Ui.column(this);
-        weatherDescView = text(17, ink, false);
+        weatherDescView = text(14, 0xffedf5ff, false);
         weatherDescView.setMaxLines(2);
         weatherDescView.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(weatherDescView);
-        weatherPlaceView = text(15, muted, false);
+        weatherPlaceView = text(16, Color.WHITE, true);
         weatherPlaceView.setSingleLine(true);
         weatherPlaceView.setEllipsize(TextUtils.TruncateAt.END);
-        weatherPlaceView.setText("Погода · подробнее →");
+        weatherPlaceView.setText("Погода ›");
         info.addView(weatherPlaceView);
+        info.addView(weatherDescView);
         row.addView(info, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(row, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1469,58 +1473,40 @@ public final class HomeActivity extends Activity
         LinearLayout card = card();
         LinearLayout titleRow = Ui.row(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        // No "Поездка" caption: the four figures below identify the card, and
-        // the heading duplicated nothing but its own name. The spacer needs an
-        // explicit 1 dp height: a WRAP_CONTENT empty View in a horizontal row
-        // measures to the row's full AT_MOST height and would eat the card.
-        titleRow.addView(new View(this), new LinearLayout.LayoutParams(0, dp(1), 1f));
-        TextView stats = text(15, muted, false);
-        stats.setText("стат ›");
-        stats.setOnClickListener(v -> safeStart(new Intent(this, StatsActivity.class)));
-        titleRow.addView(stats, Ui.wrap());
-        titleRow.addView(spacerH(dp(10)));
-        TextView journal = text(15, muted, false);
-        journal.setText("журнал ›");
+        titleRow.addView(Ui.badge(this, R.drawable.ic_route, 0xff008f79));
+        titleRow.addView(spacerH(dp(8)));
+        titleRow.addView(cardTitle("Поездка"), Ui.weightW(1));
+        TextView journal = text(15, accent, true);
+        journal.setText("Журнал ›");
         titleRow.addView(journal, Ui.wrap());
         card.addView(titleRow, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         card.setClickable(true);
         card.setOnClickListener(v -> safeStart(new Intent(this, LogActivity.class)));
 
-        LinearLayout body = Ui.row(this);
-        LinearLayout leftCol = Ui.column(this);
         LinearLayout grid = Ui.row(this);
-        grid.setWeightSum(4f);
         tripDistView = bigStat(grid, "км");
         tripTimeView = bigStat(grid, "в пути");
         tripSpeedView = bigStat(grid, "км/ч");
         tripFuelView = bigStat(grid, "л/100");
-        leftCol.addView(grid, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(grid, Ui.weightV(1));
 
-        fuelLabelView = text(18, ink, true);
-        fuelLabelView.setSingleLine(true);
-        fuelLabelView.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams fuelParams = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
-        fuelParams.topMargin = dp(8);
-        leftCol.addView(fuelLabelView, fuelParams);
-
-        body.addView(leftCol, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        body.addView(spacerH(dp(10)));
-
-        LinearLayout tankCol = Ui.column(this);
-        tankCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        fuelTankPctView = text(22, ink, true);
-        fuelTankPctView.setText("—%");
-        fuelTankPctView.setGravity(Gravity.CENTER);
-        tankCol.addView(fuelTankPctView, Ui.wrap());
-        LinearLayout.LayoutParams tankParams = new LinearLayout.LayoutParams(dp(48), 0, 1f);
-        tankParams.topMargin = dp(4);
+        LinearLayout fuel = Ui.row(this);
+        fuel.setBackground(Ui.round(Ui.alpha(soft, 184), dp(16)));
+        fuel.setPadding(dp(10), dp(4), dp(10), dp(4));
         fuelTank = new FuelTankView(this);
         fuelTank.setAccent(accent);
-        tankCol.addView(fuelTank, tankParams);
-        body.addView(tankCol);
-
-        card.addView(body, Ui.weightV(1f));
+        fuel.addView(fuelTank, new LinearLayout.LayoutParams(dp(23), dp(37)));
+        fuel.addView(spacerH(dp(6)));
+        fuelTankPctView = text(16, ink, true);
+        fuel.addView(fuelTankPctView, Ui.wrap());
+        fuel.addView(spacerH(dp(6)));
+        fuelLabelView = text(16, ink, true);
+        fuelLabelView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        fuelLabelView.setSingleLine(true);
+        fuelLabelView.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(16), 1,
+                android.util.TypedValue.COMPLEX_UNIT_PX);
+        fuel.addView(fuelLabelView, new LinearLayout.LayoutParams(0, dp(30), 1));
+        card.addView(fuel, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
@@ -1602,19 +1588,21 @@ public final class HomeActivity extends Activity
      * narrow screen.
      */
     private LinearLayout buildEditorBar() {
-        boolean narrow = Ui.isPortrait(this);
+        int width = getResources().getDisplayMetrics().widthPixels;
+        boolean narrow = width < dp(830);
         LinearLayout bar = narrow ? Ui.column(this) : Ui.row(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackground(Ui.round(cardColor, dp(22), dp(2), accent));
         bar.setElevation(dp(10));
         int pad = dp(14);
-        bar.setPadding(pad, dp(8), pad, dp(8));
+        bar.setPadding(pad, dp(4), pad, dp(4));
 
         LinearLayout rowA = Ui.row(this);
         LinearLayout titleCol = Ui.column(this);
-        titleCol.addView(Ui.label(this, 20, ink, true, "Редактор экрана"), Ui.wrap());
-        titleCol.addView(Ui.label(this, 14, muted, false,
-                "Тяните карточку · ⤡ — размер · × — скрыть"), Ui.wrap());
+        titleCol.addView(Ui.label(this, 17, ink, true, "Редактор экрана"), Ui.wrap());
+        titleCol.addView(Ui.label(this, 12, muted, false,
+                width >= dp(1100) ? "Свайп — прокрутка · удержание — перенос"
+                        : "Удерживай для переноса"), Ui.wrap());
         rowA.addView(titleCol);
         rowA.addView(spacerH(dp(16)));
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -1624,7 +1612,7 @@ public final class HomeActivity extends Activity
         rowA.addView(hs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout rowB = Ui.row(this);
-        rowB.addView(Ui.label(this, 17, muted, false, "Островок"));
+        rowB.addView(Ui.label(this, 15, muted, false, "Островок"));
         rowB.addView(spacerH(dp(8)));
         rowB.addView(barButton("−", soft, ink, () -> resizeIsland(-0.1f)));
         islandSizeView = Ui.label(this, 18, ink, true, "100%");
@@ -1649,7 +1637,7 @@ public final class HomeActivity extends Activity
         if (narrow) {
             bar.addView(rowA, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout.LayoutParams bp = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
-            bp.topMargin = dp(8);
+            bp.topMargin = dp(2);
             bar.addView(rowB, bp);
         } else {
             bar.addView(rowA, new LinearLayout.LayoutParams(0,
@@ -1661,11 +1649,13 @@ public final class HomeActivity extends Activity
     }
 
     private TextView barButton(String label, int fill, int color, Runnable action) {
-        TextView b = Ui.label(this, 19, color, true, label);
+        TextView b = Ui.label(this, 16, color, true, label);
+        b.setSingleLine(true);
         b.setGravity(Gravity.CENTER);
-        int ph = dp(18);
-        b.setPadding(ph, dp(14), ph, dp(14));
-        b.setMinWidth(dp(56));
+        int ph = dp(12);
+        b.setPadding(ph, 0, ph, 0);
+        b.setHeight(dp(getResources().getDisplayMetrics().widthPixels < dp(830) ? 41 : 49));
+        b.setMinWidth(dp(46));
         b.setBackground(Ui.round(fill, dp(16)));
         b.setOnClickListener(v -> action.run());
         return b;
@@ -1680,6 +1670,7 @@ public final class HomeActivity extends Activity
         if (layoutEditing) {
             return;
         }
+        setDockEditing(false);
         layoutEditing = true;
         snapshot = board.layout().copy();
         board.setEditing(true);
@@ -1759,55 +1750,53 @@ public final class HomeActivity extends Activity
         LinearLayout dockCard = card();
         dockCard.setOrientation(LinearLayout.HORIZONTAL);
         dockCard.setGravity(Gravity.CENTER_VERTICAL);
-        dockCard.setPadding(dp(12), dp(8), dp(12), dp(8));
-
-        LinearLayout editBtn = Ui.column(this);
-        editBtn.setGravity(Gravity.CENTER);
-        editBtn.setBackground(Ui.round(soft, dp(16)));
-        final TextView editLabel = text(16, accent, true);
-        editLabel.setText("✎");
-        editLabel.setGravity(Gravity.CENTER);
-        editBtn.addView(editLabel);
-        editBtn.setOnClickListener(v -> {
-            if (!editMode && car.car.state().moving()) {
-                island.show("Недоступно на ходу", "Док можно менять на стоянке", HEAT, null);
-                return;
-            }
-            editMode = !editMode;
-            editLabel.setText(editMode ? "Готово" : "✎");
-            renderDock();
-        });
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(74), dp(96));
-        editParams.rightMargin = dp(8);
-        dockCard.addView(editBtn, editParams);
-
+        dockCard.setPadding(dp(12), dp(4), dp(12), dp(4));
+        dockCard.setBackground(Ui.surface(this, palette, 30));
         HorizontalScrollView scroller = new HorizontalScrollView(this);
         scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
         dockRow = Ui.row(this);
+        dockRow.setGravity(Gravity.CENTER);
         scroller.addView(dockRow);
-        dockCard.addView(scroller, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        dockCard.addView(scroller, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        // Keep both actions in reach even with a long, horizontally scrolling dock.
+        dockAdd = addTile();
+        dockCard.addView(dockAdd);
+        dockDone = tool(R.drawable.ic_done, "Готово", () -> setDockEditing(false));
+        dockDone.setBackground(Ui.round(soft, dp(18)));
+        dockCard.addView(dockDone);
         return dockCard;
     }
 
+    private boolean dockEditable() {
+        if (layoutEditing) return false;
+        if (!car.car.state().moving()) return true;
+        island.show("Недоступно на ходу", "Док можно менять на стоянке", HEAT, null);
+        return false;
+    }
+
+    private void setDockEditing(boolean editing) {
+        if (dockEditing == editing || (editing && !dockEditable())) return;
+        dockEditing = editing;
+        renderDock();
+    }
+
     private void renderDock() {
-        if (dockRow == null) {
-            return;
-        }
+        if (dockRow == null) return;
         dockRow.removeAllViews();
         PackageManager pm = getPackageManager();
         List<DockStore.Entry> entries = dockStore.load();
         for (final DockStore.Entry entry : entries) {
             dockRow.addView(dockTile(pm, entry));
         }
-        if (editMode) {
-            dockRow.addView(addTile());
-        }
+        dockAdd.setVisibility(dockEditing || entries.isEmpty() ? View.VISIBLE : View.GONE);
+        dockDone.setVisibility(dockEditing ? View.VISIBLE : View.GONE);
     }
 
     private View dockTile(PackageManager pm, final DockStore.Entry entry) {
         FrameLayout holder = new FrameLayout(this);
-        LinearLayout.LayoutParams holderParams = new LinearLayout.LayoutParams(dp(112), dp(104));
+        LinearLayout.LayoutParams holderParams = new LinearLayout.LayoutParams(dp(104), dp(84));
         holderParams.rightMargin = dp(6);
         holder.setLayoutParams(holderParams);
 
@@ -1820,23 +1809,34 @@ public final class HomeActivity extends Activity
         } catch (Exception missing) {
             icon.setImageDrawable(new GradientDrawable());
         }
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(54), dp(54));
-        iconParams.bottomMargin = dp(6);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(50), dp(50));
+        iconParams.bottomMargin = dp(4);
+        icon.setBackground(Ui.round(Color.WHITE, dp(13)));
+        icon.setClipToOutline(true);
+        icon.setElevation(dp(2));
         tile.addView(icon, iconParams);
-        TextView label = text(16, ink, false);
+        TextView label = text(13, ink, true);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
         label.setText(labelOf(pm, entry));
-        tile.addView(label, new LinearLayout.LayoutParams(dp(108),
+        tile.addView(label, new LinearLayout.LayoutParams(dp(100),
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        tile.setOnClickListener(v -> launch(entry));
+        tile.setOnClickListener(v -> {
+            if (dockEditing) setDockEditing(false);
+            else launch(entry);
+        });
+        tile.setOnLongClickListener(v -> {
+            setDockEditing(!dockEditing);
+            return true;
+        });
         holder.addView(tile, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (editMode) {
+        if (dockEditing) {
             TextView remove = text(17, Color.WHITE, true);
             remove.setText("×");
+            remove.setContentDescription("Убрать из дока " + label.getText());
             remove.setGravity(Gravity.CENTER);
             GradientDrawable badge = new GradientDrawable();
             badge.setColor(Color.parseColor("#e0564e"));
@@ -1848,6 +1848,7 @@ public final class HomeActivity extends Activity
             badgeParams.rightMargin = dp(6);
             remove.setLayoutParams(badgeParams);
             remove.setOnClickListener(v -> {
+                if (!dockEditing || !dockEditable()) return;
                 dockStore.remove(entry.key());
                 renderDock();
             });
@@ -1861,17 +1862,22 @@ public final class HomeActivity extends Activity
         tile.setGravity(Gravity.CENTER);
         GradientDrawable dashed = new GradientDrawable();
         dashed.setColor(Color.TRANSPARENT);
-        dashed.setCornerRadius(dp(20));
-        dashed.setStroke(dp(2), line, dp(6), dp(5));
-        tile.setBackground(dashed);
-        tile.addView(Ui.label(this, 30, muted, false, "+"));
-        tile.addView(Ui.label(this, 15, muted, false, "Добавить"));
+        dashed.setCornerRadius(dp(13));
+        dashed.setStroke(dp(2), line, dp(5), dp(4));
+        TextView plus = Ui.label(this, 30, accent, false, "+");
+        plus.setGravity(Gravity.CENTER);
+        plus.setBackground(dashed);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(50), dp(50));
+        iconParams.bottomMargin = dp(4);
+        tile.addView(plus, iconParams);
+        tile.addView(Ui.label(this, 13, ink, true, "Добавить"), Ui.wrap());
         tile.setOnClickListener(v -> {
+            if (!dockEditable()) return;
             HomeFocusGuard.suppressBriefly();
             startActivityForResult(
                     new Intent(HomeActivity.this, AppPickerActivity.class), REQUEST_ADD_APP);
         });
-        tile.setLayoutParams(new LinearLayout.LayoutParams(dp(112), dp(104)));
+        tile.setLayoutParams(new LinearLayout.LayoutParams(dp(104), dp(84)));
         return tile;
     }
 
@@ -1882,7 +1888,7 @@ public final class HomeActivity extends Activity
         if (requestCode == REQUEST_ADD_APP && resultCode == RESULT_OK && data != null) {
             String pkg = data.getStringExtra(AppPickerActivity.EXTRA_PKG);
             String cls = data.getStringExtra(AppPickerActivity.EXTRA_CLS);
-            if (pkg != null && cls != null) {
+            if (pkg != null && cls != null && dockEditable()) {
                 dockStore.add(new DockStore.Entry(pkg, cls));
                 renderDock();
             }
@@ -1937,17 +1943,21 @@ public final class HomeActivity extends Activity
     }
 
     private void applyCar(CarState state) {
+        // Auto mode follows the car's day/night signal. The palette is chosen
+        // when the activity is created, so rebuild once when that resolved
+        // theme changes; otherwise the screensaver would dim while the home
+        // cards kept their previous colors.
+        String themeSignature = themeStore.selectedId() + "/" + themeStore.accentOverride();
+        if (!themeSignature.equals(appliedThemeSig)
+                || !themeStore.resolve(state).id.equals(palette.id)) {
+            recreate();
+            return;
+        }
         tempOutsideView.setText(fmt(state.outsideTempC, 0, "°"));
         tempInsideView.setText(fmt(state.insideTempC, 0, "°"));
 
         for (int wheel = 0; wheel < 4; wheel++) {
-            float bar = state.tyrePressureBar[wheel];
-            float temp = state.tyreTempC[wheel];
-            tyrePressure[wheel].setText(fmt(bar, 1, ""));
-            tyrePressure[wheel].setTextColor(CarState.tyrePressureBad(bar) ? WARN : ink);
-            boolean hot = !Float.isNaN(temp) && temp > 75f;
-            tyreSub[wheel].setText(Float.isNaN(temp) ? "бар" : "бар · " + fmt(temp, 0, "°"));
-            tyreSub[wheel].setTextColor(hot ? WARN : muted);
+            tyres[wheel].update(state.tyrePressureBar[wheel], state.tyreTempC[wheel], false);
         }
 
         String mode = CarRepository.driveModeName(state.driveMode);
@@ -1980,6 +1990,7 @@ public final class HomeActivity extends Activity
         fuelTankPctView.setText(fmt(state.fuelPercent, 0, "%"));
         fuelTank.setPercent(state.fuelPercent);
         carPanel.refresh();
+        renderDoorLock(state);
 
         // Editing is a parked-only activity: if the car starts rolling, keep
         // what was done and get out of the way.
@@ -1987,10 +1998,7 @@ public final class HomeActivity extends Activity
             exitEditor(true);
             island.show("Редактор закрыт", "Машина тронулась — изменения сохранены", HEAT, null);
         }
-        if (editMode && state.moving()) {
-            editMode = false;
-            renderDock();
-        }
+        if (dockEditing && state.moving()) setDockEditing(false);
 
         if (screensaverView != null) {
             screensaverView.setCarState(state);
@@ -2006,8 +2014,11 @@ public final class HomeActivity extends Activity
      * visual only (CarPanelView); there is no text caption outside the car.
      */
     private void applyLightState(CarState state) {
-        boolean lowBeam = state.lowBeamKnown ? state.lowBeamLightOn : CarVisualDebug.lowBeam(this);
-        boolean highBeam = state.highBeamKnown ? state.highBeamLightOn : CarVisualDebug.highBeam(this);
+        ClusterLampProtocol.Snapshot lamps = car.clusterLamps.snapshot();
+        boolean lowBeam = state.lowBeamKnown ? state.lowBeamLightOn
+                : lamps != null ? lamps.lowBeam : CarVisualDebug.lowBeam(this);
+        boolean highBeam = state.highBeamKnown ? state.highBeamLightOn
+                : lamps != null ? lamps.highBeam : CarVisualDebug.highBeam(this);
         boolean leftTurn = state.leftTurnKnown ? state.leftTurnLightOn : CarVisualDebug.leftTurn(this);
         boolean rightTurn = state.rightTurnKnown ? state.rightTurnLightOn : CarVisualDebug.rightTurn(this);
         boolean hazard = state.hazardKnown ? state.hazardLightsOn : CarVisualDebug.hazard(this);
@@ -2015,11 +2026,33 @@ public final class HomeActivity extends Activity
             return;
         }
         // Lamps are painted on the CAR card's car, next to the tyre pressures.
-        carPanel.setLights(lowBeam, highBeam, leftTurn, rightTurn, hazard);
-        // Phone-only lock preview: never overrides a topic the car reported.
-        carPanel.setDoorDebug(
-                !state.doorStatusKnown && CarVisualDebug.doorsOpen(this),
-                !state.doorLockKnown && CarVisualDebug.doorUnlocked(this));
+        carPanel.setLights(lowBeam, highBeam, leftTurn, rightTurn, hazard,
+                lamps != null && lamps.brake);
+        carPanel.setDoorDebug(!state.doorStatusKnown && CarVisualDebug.doorsOpen(this));
+    }
+
+    private void renderDoorLock(CarState state) {
+        if (doorLockBadge == null) {
+            return;
+        }
+        int lockStatus = state.doorLockKnown ? state.doorLockSts
+                : CarVisualDebug.doorUnlocked(this) ? CarState.DOOR_LOCK_ALL_UNLOCKED
+                        : CarState.DOOR_LOCK_INVALID;
+        if (Integer.valueOf(lockStatus).equals(doorLockBadge.getTag())) {
+            return;
+        }
+        doorLockBadge.setTag(lockStatus);
+        boolean known = lockStatus != CarState.DOOR_LOCK_INVALID;
+        boolean locked = lockStatus == CarState.DOOR_LOCK_ALL_LOCKED;
+        int color = !known ? muted : locked ? ink : WARN;
+        doorLockBadge.setImageResource(!known ? R.drawable.ic_lock_unknown
+                : locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+        doorLockBadge.setColorFilter(color);
+        doorLockBadge.setBackground(Ui.round(known && !locked ? tint(WARN, 32) : soft,
+                dp(999), dp(1), line));
+        doorLockBadge.setContentDescription("Центральный замок: " + (!known ? "нет данных"
+                : locked ? "заперт" : lockStatus == CarState.DOOR_LOCK_DRIVER_UNLOCKED
+                        ? "разблокирована только водительская дверь" : "разблокирован"));
     }
 
     private void applyDriveModeCard(CarState state) {
@@ -2048,6 +2081,7 @@ public final class HomeActivity extends Activity
         runOnUiThread(() -> guarded("onRadio", () -> {
             String name = info.nameOf(info.freqKhz);
             radioNameView.setText(name.isEmpty() ? "Радио" : name);
+            renderRadioPlay(info.playing);
             radioWaveView.setText(info.waveLabel());
             radioBandView.setText(info.band == RadioController.BAND_AM ? "AM → FM" : "FM → AM");
             radioScale.setStation(info.band, info.freqKhz, info.presets());
@@ -2127,16 +2161,14 @@ public final class HomeActivity extends Activity
         runOnUiThread(() -> guarded("onWeather", () -> {
             lastWeather = data;
             weatherTempView.setText(fmt(data.temp, 0, "°"));
+            weatherGlyphView.setVisibility(data.code < 0 ? View.GONE : View.VISIBLE);
             weatherGlyphView.setText(WeatherService.glyph(data.code));
             String desc = WeatherService.describe(data.code);
-            if (!Float.isNaN(data.apparent)) {
+            if (!Float.isNaN(data.apparent) && desc.length() <= 13) {
                 desc += "\nощущается " + fmt(data.apparent, 0, "°");
             }
             weatherDescView.setText(desc);
             String place = data.place != null && !data.place.isEmpty() ? data.place : "Погода";
-            if (!Float.isNaN(data.wind)) {
-                place += " · ветер " + fmt(data.wind, 0, " км/ч");
-            }
             weatherPlaceView.setText(place);
             if (screensaverView != null) {
                 screensaverView.setWeather(data);
@@ -2161,7 +2193,7 @@ public final class HomeActivity extends Activity
 
     private LinearLayout card() {
         LinearLayout view = Ui.column(this);
-        view.setBackground(Ui.round(cardColor, dp(22), dp(1), line));
+        view.setBackground(Ui.surface(this, palette, 25));
         int pad = dp(16);
         view.setPadding(pad, dp(12), pad, dp(12));
         return view;
@@ -2173,20 +2205,23 @@ public final class HomeActivity extends Activity
      * wrapper, so the rounded frame stays full-size while only the content is
      * scaled. Padding stays inside and therefore scales with the content.
      */
-    private View scaledCard(View card) {
-        CardScaler scaler = new CardScaler(this);
+    private View scaledCard(View card, int minWidth, int minHeight) {
+        CardScaler scaler = new CardScaler(this, dp(minWidth), dp(minHeight));
         android.graphics.drawable.Drawable background = card.getBackground();
         card.setBackground(null);
         if (background != null) {
             scaler.setBackground(background);
         }
+        scaler.setClipToOutline(true);
         scaler.addView(card, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return scaler;
     }
 
     private TextView cardTitle(String title) {
-        TextView view = text(21, ink, true);
+        TextView view = text(19, ink, true);
+        view.setSingleLine(true);
+        view.setEllipsize(TextUtils.TruncateAt.END);
         view.setText(title);
         LinearLayout.LayoutParams params = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(4);
@@ -2202,25 +2237,28 @@ public final class HomeActivity extends Activity
         TextView value = text(19, ink, true);
         value.setText("—");
         value.setSingleLine(true);
-        tile.addView(value);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        params.topMargin = dp(6);
-        if (!last) {
-            params.rightMargin = dp(8);
-        }
-        parent.addView(tile, params);
+        value.setGravity(Gravity.CENTER);
+        value.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(19), 1,
+                android.util.TypedValue.COMPLEX_UNIT_PX);
+        tile.addView(value, Ui.matchW(dp(25)));
+        parent.addView(tile, Ui.weightW(1));
+        if (!last) parent.addView(divider());
         return value;
     }
 
     private TextView bigStat(LinearLayout parent, String label) {
         LinearLayout tile = Ui.column(this);
-        TextView value = text(30, ink, true);
+        tile.setGravity(Gravity.CENTER);
+        TextView value = text(24, ink, true);
+        value.setGravity(Gravity.CENTER);
         value.setText("—");
         value.setSingleLine(true);
         value.setIncludeFontPadding(false);
-        tile.addView(value);
-        tile.addView(Ui.label(this, 15, muted, false, label));
+        value.setAutoSizeTextTypeUniformWithConfiguration(dp(11), dp(24), 1,
+                android.util.TypedValue.COMPLEX_UNIT_PX);
+        value.setPadding(dp(2), 0, dp(2), 0);
+        tile.addView(value, Ui.matchW(dp(31)));
+        tile.addView(Ui.label(this, 13, muted, false, label), Ui.wrap());
         parent.addView(tile, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return value;
@@ -2232,17 +2270,6 @@ public final class HomeActivity extends Activity
 
     private TextView text(int sizeSp, int color, boolean bold) {
         return Ui.text(this, sizeSp, color, bold);
-    }
-
-    private View pill(String label, final Runnable action) {
-        TextView view = text(19, ink, true);
-        view.setText(label);
-        view.setGravity(Gravity.CENTER);
-        int padH = dp(16);
-        view.setPadding(padH, dp(10), padH, dp(10));
-        view.setBackground(Ui.round(soft, dp(999)));
-        view.setOnClickListener(v -> action.run());
-        return view;
     }
 
     private View spacer(int height) {
