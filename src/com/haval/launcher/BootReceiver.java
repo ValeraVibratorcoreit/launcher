@@ -26,8 +26,6 @@ public final class BootReceiver extends BroadcastReceiver {
 
     /** adb shell am broadcast -a com.haval.launcher.action.IGNITION_ON -n com.haval.launcher/.BootReceiver */
     static final String ACTION_IGNITION_ON = "com.haval.launcher.action.IGNITION_ON";
-    /** adb shell am broadcast -a com.haval.launcher.action.SPLIT_READY -n com.haval.launcher/.BootReceiver */
-    static final String ACTION_SPLIT_READY = "com.haval.launcher.action.SPLIT_READY";
     /** adb shell am broadcast -a com.haval.launcher.action.RESTORE_HOME -n com.haval.launcher/.BootReceiver */
     static final String ACTION_RESTORE_HOME = "com.haval.launcher.action.RESTORE_HOME";
 
@@ -46,12 +44,6 @@ public final class BootReceiver extends BroadcastReceiver {
             Log.i("HavalLauncher", "debug: ignition on");
             Car.get(app);
             HomeLauncher.onIgnition(app);
-            return;
-        }
-        if (ACTION_SPLIT_READY.equals(action)) {
-            Log.i("HavalLauncher", "debug: Split ready");
-            Car.get(app);
-            HomeLauncher.onSplitReady(app);
             return;
         }
         if (ACTION_RESTORE_HOME.equals(action)) {

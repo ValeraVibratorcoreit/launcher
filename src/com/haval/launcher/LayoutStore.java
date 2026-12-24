@@ -20,13 +20,12 @@ public final class LayoutStore {
     public static final String WEATHER = "weather";
     public static final String TRIP = "trip";
     public static final String DRIVE = "drive";
-    public static final String SPLIT = "split";
     // LIGHTS ("lights") is retired: the lamps are drawn inside the CAR card.
     // FUEL ("fuel") is retired too: instant consumption and the brake pedal
     // were removed by user decision. Saved layouts that still contain either
     // key are silently ignored by {@link #load()} because the loop only walks
     // this array.
-    public static final String[] CARDS = {CAR, RADIO, WEATHER, TRIP, DRIVE, SPLIT};
+    public static final String[] CARDS = {CAR, RADIO, WEATHER, TRIP, DRIVE};
 
     /**
      * Upper bound for the scrollable grid height. The board only grows to
@@ -42,8 +41,7 @@ public final class LayoutStore {
             case WEATHER: return "Погода";
             case TRIP: return "Поездка";
             case DRIVE: return "Режим движения";
-            case SPLIT: return "Сплит";
-            default: return id;
+                default: return id;
         }
     }
 
@@ -127,7 +125,6 @@ public final class LayoutStore {
             // the editor lists them as "+ Название". Sizes are their comfortable
             // minimum when shown.
             l.cells.put(DRIVE, hiddenCell(0, 0, 6, 3));
-            appendSplit(l);
             return l;
         }
         Layout l = new Layout(12, 6);
@@ -136,20 +133,7 @@ public final class LayoutStore {
         l.cells.put(WEATHER, new Cell(8, 0, 4, 2));
         l.cells.put(TRIP, new Cell(8, 2, 4, 4));
         l.cells.put(DRIVE, hiddenCell(0, 0, 4, 2));
-        appendSplit(l);
         return l;
-    }
-
-    // Put the pair below the existing home screen without shifting any saved card.
-    private static void appendSplit(Layout l) {
-        Cell split = defaultCell(SPLIT, l.cols);
-        if (l.rows <= MAX_ROWS - split.h) {
-            split.row = l.rows;
-            l.rows += split.h;
-        } else {
-            split.visible = false;
-        }
-        l.cells.put(SPLIT, split);
     }
 
     /**
@@ -169,8 +153,6 @@ public final class LayoutStore {
                 return portrait ? new Cell(0, 7, 6, 2) : new Cell(8, 0, 4, 2);
             case TRIP:
                 return portrait ? new Cell(0, 9, 6, 3) : new Cell(8, 2, 4, 4);
-            case SPLIT:
-                return portrait ? new Cell(0, 12, 6, 3) : new Cell(0, 6, 6, 4);
             case DRIVE:
                 return portrait ? new Cell(0, 0, 6, 3) : new Cell(0, 0, 4, 2);
             default:
@@ -220,7 +202,6 @@ public final class LayoutStore {
             // Rows are not persisted: derive them from the saved cells so the
             // scroll extent is restored exactly.
             l.rows = Math.min(MAX_ROWS, deepestRow);
-            if (!cells.has(SPLIT)) appendSplit(l);
             l.islandX = (float) o.optDouble("ix", l.islandX);
             l.islandY = (float) o.optDouble("iy", l.islandY);
             l.islandSize = (float) o.optDouble("is", l.islandSize);

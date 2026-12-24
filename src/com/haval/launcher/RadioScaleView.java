@@ -70,17 +70,25 @@ public final class RadioScaleView extends View {
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
-        if (w == 0 || h == 0) {
+        if (w <= 0 || h <= 0) {
             return;
         }
-        float unit = Math.min(Ui.dp(getContext(), 46), Math.min(h, w / 5f));
-        float pad = unit * .46f;
+        // Keep the ruler usable in a small home-card preview as well as in the
+        // full radio page. Older code derived the wave from a negative x when
+        // no station was tuned, which made the curve jump and clip at the edge.
+        float unit = Math.max(Ui.dp(getContext(), 8),
+                Math.min(Ui.dp(getContext(), 42), Math.min(h, w / 6f)));
+        float pad = Math.max(Ui.dp(getContext(), 8), unit * .55f);
         float left = pad;
         float right = w - pad;
-        float labelSize = unit * 0.3f;
-        float baseY = h - labelSize - h * 0.12f;
-        float waveMid = baseY * .40f;
-        float amp = baseY * .28f;
+        if (right <= left) return;
+        float labelSize = Math.max(Ui.dp(getContext(), 8), unit * 0.28f);
+        float baseY = Math.max(labelSize * 2f, h - labelSize - h * 0.16f);
+        // Keep the waveform compact and centered. The old version used the
+        // entire card height, so the curve overlapped the ruler in the GWM
+        // landscape card and looked clipped after CardScaler applied its zoom.
+        float waveMid = Math.max(unit * 1.1f, h * .25f);
+        float amp = Math.max(unit * .12f, Math.min(unit * .28f, h * .06f));
 
         // Ruler: minor tick every 1 MHz / 50 kHz, major + label every 4 MHz / 200 kHz.
         float step = am() ? 50f : 1000f;
@@ -114,26 +122,31 @@ public final class RadioScaleView extends View {
 
         // Wave: a sine that swells to full height around the tuned frequency.
         boolean tuned = freqKhz >= min() && freqKhz <= max();
-        float nx = tuned ? xOf(freqKhz, left, right) : -1f;
-        float spread = (right - left) * 0.16f;
-        float period = unit * 0.55f;
+        float nx = tuned ? xOf(freqKhz, left, right) : (left + right) * 0.5f;
+        float spread = Math.max(unit * 2.0f, (right - left) * 0.18f);
+        float period = Math.max(unit * 1.0f, Ui.dp(getContext(), 16));
         path.reset();
-        for (float x = left; x <= right; x += 2f) {
-            float env = 0.24f;
+        float increment = Math.max(1f, Math.min(2.5f, unit * .07f));
+        for (float x = left; x <= right; x += increment) {
+            float env = 0.28f;
             if (tuned) {
                 float d = (x - nx) / spread;
                 env = 0.12f + 0.88f * (float) Math.exp(-d * d);
             }
-            float y = waveMid - (float) Math.sin((x - nx) / period * Math.PI * 2) * amp * env;
+            float phase = (x - nx) / period * (float) Math.PI * 2f;
+            float y = waveMid - (float) Math.sin(phase) * amp * env;
             if (x == left) {
                 path.moveTo(x, y);
             } else {
                 path.lineTo(x, y);
             }
         }
-        wave.setColor(Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)));
-        wave.setStrokeWidth(unit * 0.05f);
+        wave.setColor(Color.argb(220, Color.red(accent), Color.green(accent), Color.blue(accent)));
+        wave.setStrokeWidth(Math.max(Ui.dp(getContext(), 1), unit * 0.045f));
+        canvas.save();
+        canvas.clipRect(left, 0, right, Math.max(baseY - unit * .15f, waveMid + amp + unit));
         canvas.drawPath(path, wave);
+        canvas.restore();
 
         if (tuned) {
             needle.setColor(accent);

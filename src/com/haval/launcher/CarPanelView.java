@@ -259,7 +259,9 @@ public final class CarPanelView extends View {
         }
         // h/25 leaves ~4u above the nose for the beam cones and keeps the whole
         // car inside the card even when high beam is on.
-        float u = Math.min(w / 14f, h / 25f);
+        // Leave a real margin around the silhouette. The previous scale filled
+        // the thumbnail edge to edge, so an opened door was clipped by the card.
+        float u = Math.min(w / 16.5f, h / 28f);
         float bodyW = u * 9f;
         float bodyH = u * 20f;
         float cx = w / 2f;
@@ -545,6 +547,8 @@ public final class CarPanelView extends View {
         // counter-clockwise for the right, in Android's y-down coordinates.
         float angle = open * 70f * (leftSide ? 1f : -1f);
         canvas.rotate(angle, hingeX, y);
+        // Keep the original narrow door profile. The outer silhouette itself is
+        // scaled down above, which leaves enough margin for the open animation.
         float thick = u * 0.5f;
         float outer = leftSide ? hingeX - thick : hingeX + thick;
         float panelL = Math.min(hingeX, outer);

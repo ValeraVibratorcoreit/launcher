@@ -156,7 +156,6 @@ final class Backup {
                 }
             }
             // Restoring a pair must never opt this device into autonomous launching.
-            if ("split_pair".equals(name)) ed.putBoolean("auto", false).putBoolean("local", false);
             edits.add(ed);
         }
         for (SharedPreferences.Editor edit : edits) {

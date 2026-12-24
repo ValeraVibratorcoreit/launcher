@@ -130,9 +130,4 @@ final class HomeLauncher {
         launch(context, "зажигание");
     }
 
-    /** Debug/testing broadcast: simulate the vendor bar stealing the foreground. */
-    static void onSplitReady(Context context) {
-        HomeFocusGuard.arm();
-        launchNow(context, "Split готов");
-    }
 }

@@ -167,24 +167,6 @@ public final class HomeActivity extends Activity
     };
 
     private boolean uiBroken;
-    private SplitCard splitCard;
-    private static boolean firstHome = true;
-    private boolean autoPending;
-
-    private void cancelAutoPair() {
-        autoPending = false;
-        clock.removeCallbacks(autoPair);
-    }
-
-    private void startPairIfIdle() {
-        if (hasWindowFocus() && !isFinishing() && !isDestroyed() && !isInMultiWindowMode()
-                && !layoutEditing && !dockEditing && !screensaverVisible && !island.hasSticky()
-                && !car.car.state().moving() && !HomeFocusGuard.suppressed()) {
-            SplitLaunchActivity.open(this, true);
-        }
-    }
-
-    private final Runnable autoPair = this::startPairIfIdle;
     /** Previous window focus, so a loss caused by the vendor bar can be detected. */
     private boolean hadWindowFocus;
 
@@ -225,13 +207,8 @@ public final class HomeActivity extends Activity
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideStatusBarShade();
-            if (autoPending) {
-                autoPending = false;
-                clock.postDelayed(autoPair, 1800L);
-            }
         } else if (hadWindowFocus) {
-            cancelAutoPair();
-            // The vendor Split bar / a system window took focus. During the
+                // The vendor Split bar / a system window took focus. During the
             // post-ignition window only, try once to take it back.
             scheduleFocusRestore("смена фокуса");
         }
@@ -243,17 +220,11 @@ public final class HomeActivity extends Activity
         super.onResume();
         if (!uiBroken) {
             HomeLauncher.setResumed(this, true);
-            splitCard.refresh();
-            if (firstHome) {
-                firstHome = false;
-                autoPending = new SplitPair(this).automatic();
-            }
         }
     }
 
     @Override
     protected void onPause() {
-        cancelAutoPair();
         HomeLauncher.setResumed(this, false);
         super.onPause();
         if (isChangingConfigurations() || !hadWindowFocus || uiBroken) {
@@ -302,9 +273,7 @@ public final class HomeActivity extends Activity
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            cancelAutoPair();
-            SplitService.cancelPending();
-            // A tap means the person is using the screen: do not pull it back.
+                // A tap means the person is using the screen: do not pull it back.
             HomeFocusGuard.suppressBriefly();
             parkedSinceMs = SystemClock.elapsedRealtime();
             closingDock = dockEditing && dockView.getGlobalVisibleRect(dockBounds)
@@ -468,8 +437,6 @@ public final class HomeActivity extends Activity
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        cancelAutoPair();
-        SplitService.cancelPending();
         handleScreensaverIntent(intent);
         handleVisualDebugIntent(intent);
         handleStatsIntent(intent);
@@ -732,8 +699,6 @@ public final class HomeActivity extends Activity
         board.addCard(LayoutStore.WEATHER, scaledCard(buildWeatherCard(), 280, 84));
         board.addCard(LayoutStore.TRIP, scaledCard(buildTripCard(), 274, 158));
         board.addCard(LayoutStore.DRIVE, scaledCard(buildDriveCard(), 350, 155));
-        splitCard = new SplitCard(this, palette);
-        board.addCard(LayoutStore.SPLIT, scaledCard(splitCard, 320, 218));
         board.setLayout(layoutStore.load());
         board.setListener(this);
         root.addView(board, rowParams(0, 1f));
@@ -1151,7 +1116,7 @@ public final class HomeActivity extends Activity
         radioBandView = text(15, accent, true);
         radioBandView.setText("FM / AM");
         int ph = dp(14);
-        radioBandView.setPadding(ph, dp(6), ph, dp(6));
+        radioBandView.setPadding(ph + dp(5), dp(10), ph + dp(5), dp(10));
         radioBandView.setBackground(Ui.round(soft, dp(999)));
         radioBandView.setOnClickListener(v -> car.radio.toggleBand());
         top.addView(radioBandView);
@@ -1171,7 +1136,8 @@ public final class HomeActivity extends Activity
         info.addView(waveRow, wave);
         radioScale = new RadioScaleView(this);
         radioScale.setColors(accent, muted, line);
-        LinearLayout.LayoutParams scaleP = Ui.weightV(1);
+        LinearLayout.LayoutParams scaleP = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42), 0f);
         scaleP.topMargin = dp(4);
         scaleP.bottomMargin = dp(8);
         info.addView(radioScale, scaleP);
@@ -1186,7 +1152,7 @@ public final class HomeActivity extends Activity
         for (int row = 0; row < presetRows.length; row++) {
             LinearLayout presets = Ui.row(this);
             presets.setWeightSum(RadioPresets.SLOTS_PER_ROW);
-            LinearLayout.LayoutParams params = Ui.matchW(dp(43));
+            LinearLayout.LayoutParams params = Ui.matchW(dp(58));
             params.topMargin = dp(4);
             pane.addView(presets, params);
             presetRows[row] = presets;
@@ -1205,12 +1171,12 @@ public final class HomeActivity extends Activity
             car.radio.playPause();
             renderRadioPlay(car.radio.info().playing);
         });
-        controls.addView(previous, new LinearLayout.LayoutParams(dp(54), dp(40)));
-        controls.addView(spacerH(dp(12)));
-        controls.addView(radioPlayBtn, new LinearLayout.LayoutParams(dp(64), dp(40)));
-        controls.addView(spacerH(dp(12)));
-        controls.addView(next, new LinearLayout.LayoutParams(dp(54), dp(40)));
-        LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(40));
+        controls.addView(previous, new LinearLayout.LayoutParams(dp(72), dp(58)));
+        controls.addView(spacerH(dp(16)));
+        controls.addView(radioPlayBtn, new LinearLayout.LayoutParams(dp(84), dp(58)));
+        controls.addView(spacerH(dp(16)));
+        controls.addView(next, new LinearLayout.LayoutParams(dp(72), dp(58)));
+        LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(58));
         controlsParams.topMargin = dp(9);
         pane.addView(controls, controlsParams);
         renderRadioPlay(car.radio.info().playing);
@@ -1884,7 +1850,6 @@ public final class HomeActivity extends Activity
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (splitCard != null && splitCard.result(requestCode, resultCode, data)) return;
         if (requestCode == REQUEST_ADD_APP && resultCode == RESULT_OK && data != null) {
             String pkg = data.getStringExtra(AppPickerActivity.EXTRA_PKG);
             String cls = data.getStringExtra(AppPickerActivity.EXTRA_CLS);

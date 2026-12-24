@@ -73,7 +73,7 @@ public final class RadioActivity extends Activity implements RadioController.Lis
 
         scale = new RadioScaleView(this);
         scale.setColors(palette.accent, palette.muted, palette.line);
-        LinearLayout.LayoutParams sp = Ui.matchW(Ui.dp(this, 56));
+        LinearLayout.LayoutParams sp = Ui.matchW(Ui.dp(this, 42));
         sp.topMargin = Ui.dp(this, 10);
         sp.bottomMargin = Ui.dp(this, 10);
         root.addView(scale, sp);
@@ -248,8 +248,8 @@ public final class RadioActivity extends Activity implements RadioController.Lis
 
     private TextView chip(String text) {
         TextView view = Ui.label(this, 20, palette.ink, true, text);
-        int ph = Ui.dp(this, 18);
-        view.setPadding(ph, Ui.dp(this, 10), ph, Ui.dp(this, 10));
+        int ph = Ui.dp(this, 22);
+        view.setPadding(ph, Ui.dp(this, 14), ph, Ui.dp(this, 14));
         view.setBackground(Ui.round(palette.soft, Ui.dp(this, 999), Ui.dp(this, 1), palette.line));
         return view;
     }
