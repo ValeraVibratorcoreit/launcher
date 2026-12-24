@@ -146,8 +146,10 @@ public final class IslandView extends FrameLayout {
     /** Queues a message; {@code stickyKey} != null keeps a marker until resolved. */
     public void show(String titleText, String subtitleText, int color, String stickyKey) {
         Message m = new Message(titleText, subtitleText, color, stickyKey);
-        if (stickyKey != null) {
-            sticky.put(stickyKey, m);
+        if (stickyKey != null && sticky.put(stickyKey, m) != null) {
+            // Replaying the same active alert must not add another announcement.
+            if (markerShown) updateMarkerText();
+            return;
         }
         queue.add(m);
         if (!busy && !placeholder) {
@@ -175,9 +177,31 @@ public final class IslandView extends FrameLayout {
         }
     }
 
+    boolean hasSticky() {
+        return !sticky.isEmpty();
+    }
+
+    private void stopAnimations() {
+        handler.removeCallbacksAndMessages(null);
+        animate().setListener(null).cancel();
+        content.animate().setListener(null).cancel();
+        if (widthAnim != null) widthAnim.cancel();
+        stopPulse();
+        busy = false;
+        hiding = false;
+        markerShown = false;
+    }
+
     public void clear() {
         queue.clear();
-        handler.removeCallbacks(autoHide);
+        stopAnimations();
+        if (!placeholder) setVisibility(GONE);
+    }
+
+    void reset() {
+        sticky.clear();
+        placeholder = false;
+        clear();
     }
 
     /** Editor mode: a fixed, fully expanded sample that stays on screen. */
@@ -186,15 +210,7 @@ public final class IslandView extends FrameLayout {
             return;
         }
         placeholder = on;
-        handler.removeCallbacks(autoHide);
-        animate().cancel();
-        if (widthAnim != null) {
-            widthAnim.cancel();
-        }
-        stopPulse();
-        busy = false;
-        hiding = false;
-        markerShown = false;
+        stopAnimations();
         if (on) {
             setContent("Островок уведомлений", "Перетащите · размер — в панели",
                     Color.parseColor("#5ab0ff"), false);
@@ -216,11 +232,7 @@ public final class IslandView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
-        handler.removeCallbacksAndMessages(null);
-        if (widthAnim != null) {
-            widthAnim.cancel();
-        }
-        stopPulse();
+        reset();
         super.onDetachedFromWindow();
     }
 
@@ -263,7 +275,9 @@ public final class IslandView extends FrameLayout {
         if (placeholder) {
             return;
         }
-        final Message m = queue.poll();
+        Message queued = queue.poll();
+        final Message m = queued != null && queued.stickyKey != null
+                ? sticky.get(queued.stickyKey) : queued;
         if (m == null) {
             busy = false;
             if (!sticky.isEmpty()) {
@@ -271,10 +285,6 @@ public final class IslandView extends FrameLayout {
             } else if (onIdle != null) {
                 onIdle.run();
             }
-            return;
-        }
-        if (m.stickyKey != null && !sticky.containsKey(m.stickyKey)) {
-            next(); // resolved while waiting in the queue
             return;
         }
         busy = true;

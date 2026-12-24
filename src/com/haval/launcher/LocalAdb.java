@@ -114,7 +114,12 @@ final class LocalAdb {
         data.putInt(64).putInt(modulus.modInverse(word).negate().intValue());
         putWords(data, modulus);
         putWords(data, BigInteger.ONE.shiftLeft(4096).mod(modulus));
-        data.putInt(key.getPublicExponent().intValueExact());
+        // BigInteger.intValueExact() is not available on the Android 9 head unit.
+        BigInteger exponent = key.getPublicExponent();
+        if (exponent.signum() <= 0 || exponent.bitLength() > 31) {
+            throw new ArithmeticException("Invalid ADB public exponent");
+        }
+        data.putInt(exponent.intValue());
         return utf8(Base64.encodeToString(data.array(), Base64.NO_WRAP) + " haval-launcher@localhost\0");
     }
 

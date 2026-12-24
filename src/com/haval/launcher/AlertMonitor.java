@@ -131,9 +131,8 @@ public final class AlertMonitor implements CarRepository.Listener,
         for (int i = 0; i < 4; i++) {
             float bar = s.tyrePressureBar[i];
             if (CarState.tyrePressureBad(bar)) {
-                out.add(critical("tyre", "Давление в шинах",
+                out.add(critical("tyre_" + i, "Давление в шинах",
                         WHEELS[i] + " · " + fmt(bar, 1) + " бар"));
-                break;
             }
         }
         if (!Float.isNaN(s.fuelPercent) && s.fuelPercent >= 0f && s.fuelPercent <= 10f) {

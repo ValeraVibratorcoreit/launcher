@@ -526,6 +526,7 @@ final class DiagReport {
         throw new IOException("не удалось записать отчёт — " + joinFailures(failures));
     }
 
+    @android.annotation.TargetApi(29)
     private static void writeViaMediaStore(Context context, String fileName, byte[] bytes)
             throws Exception {
         ContentValues values = new ContentValues();
