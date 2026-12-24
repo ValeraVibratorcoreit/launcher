@@ -136,6 +136,7 @@ public final class TripLog implements CarRepository.Listener {
     /** Last settled fuel level, kept across trips; NaN = never seen. */
     private float fuelBase = Float.NaN;
     private Refuel openRefuel;
+    private long ignoreRefuelUntil;
     private long lastSave;
     private boolean dirty;
 
@@ -212,17 +213,34 @@ public final class TripLog implements CarRepository.Listener {
         listeners.remove(l);
     }
 
+<<<<<<< Updated upstream
     public void updateRefuel(Refuel r, float litres, float price) {
         if (litres > 0) {
             r.litres = litres;
             r.litresExact = true;
+=======
+    public boolean updateRefuel(Refuel refuel, float litres) {
+        if (refuel == null || !refuels.contains(refuel) || litres < 0.1f || Float.isNaN(litres)
+                || Float.isInfinite(litres) || litres > tankLitres()) {
+            return false;
+>>>>>>> Stashed changes
         }
         r.price = Math.max(0f, price);
         save();
     }
 
+<<<<<<< Updated upstream
     public void deleteRefuel(Refuel r) {
         refuels.remove(r);
+=======
+    public void deleteRefuel(Refuel refuel) {
+        if (!refuels.remove(refuel)) return;
+        if (refuel == openRefuel) {
+            // The gauge can still be rising. Do not recreate the deleted entry.
+            ignoreRefuelUntil = refuel.time + REFUEL_SETTLE_MS;
+            openRefuel = null;
+        }
+>>>>>>> Stashed changes
         save();
     }
 
@@ -394,7 +412,14 @@ public final class TripLog implements CarRepository.Listener {
     }
 
     private void trackFuel(long now, float odo, float fuel, boolean moving) {
-        if (Float.isNaN(fuel) || fuel <= 0f) {
+        if (!Float.isFinite(fuel) || fuel <= 0f || fuel > 100f) {
+            return;
+        }
+        if (now < ignoreRefuelUntil) {
+            if (fuelBase != fuel) {
+                fuelBase = fuel;
+                dirty = true;
+            }
             return;
         }
         if (openRefuel != null) {
@@ -402,7 +427,9 @@ public final class TripLog implements CarRepository.Listener {
             if (now - openRefuel.time < REFUEL_SETTLE_MS) {
                 if (fuel > openRefuel.toPct) {
                     openRefuel.toPct = fuel;
-                    openRefuel.litres = estimateLitres(openRefuel);
+                    if (!openRefuel.litresExact) {
+                        openRefuel.litres = estimateLitres(openRefuel);
+                    }
                     fuelBase = fuel;
                     save();
                 }
@@ -466,7 +493,7 @@ public final class TripLog implements CarRepository.Listener {
             }
         }
         double base = o.optDouble("fuelBase", -1);
-        fuelBase = base < 0 ? Float.NaN : (float) base;
+        fuelBase = base >= 0 && base <= 100 ? (float) base : Float.NaN;
         JSONObject cur = o.optJSONObject("current");
         if (cur != null) {
             // The previous run ended (ignition off): that trip is complete.

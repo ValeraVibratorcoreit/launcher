@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Haval Launcher</string>
+    <string name="split_label">Haval Launcher · Сплит</string>
+    <string name="split_description">При запуске пары служба отслеживает смену окон, включает системное разделение экрана и открывает второе приложение. В режиме V35 следит за сменой окон, пока видна ручка разделителя. Не читает содержимое окон.</string>
 </resources>

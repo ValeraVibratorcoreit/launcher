@@ -109,13 +109,16 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         } else if (TPMS_STATUS.equals(id)) {
             applyTpms(value);
         } else if (BATTERY_VOLTAGE.equals(id)) {
-            state.batteryVoltage = Parsing.firstFloat(value, state.batteryVoltage);
+            float volts = Parsing.firstFloat(value, Float.NaN);
+            state.batteryVoltage = volts > 0f ? volts : Float.NaN;
         } else if (COOLANT_TEMP.equals(id)) {
             state.coolantTempC = Parsing.firstFloat(value, state.coolantTempC);
         } else if (FUEL_PERCENT.equals(id)) {
-            state.fuelPercent = Parsing.firstFloat(value, state.fuelPercent);
+            float percent = Parsing.firstFloat(value, Float.NaN);
+            state.fuelPercent = percent >= 0f && percent <= 100f ? percent : Float.NaN;
         } else if (RANGE_KM.equals(id)) {
-            state.rangeKm = Parsing.firstFloat(value, state.rangeKm);
+            float range = Parsing.firstFloat(value, Float.NaN);
+            state.rangeKm = range >= 0f ? range : Float.NaN;
         } else if (ODOMETER.equals(id)) {
             state.odometerKm = Parsing.firstFloat(value, state.odometerKm);
         } else if (OUTSIDE_TEMP.equals(id)) {
@@ -135,7 +138,7 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         } else if (DRIVE_MODE.equals(id)) {
             float mode = Parsing.firstFloat(value, Float.NaN);
             if (Parsing.isFinite(mode)) {
-                applyDriveMode(Math.round(mode));
+                state.driveMode = Math.round(mode);
             }
         } else if (LOW_BEAM.equals(id)) {
             applyFlag(value, FLAG_LOW_BEAM);
@@ -195,16 +198,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
     public static final int[] DRIVE_MODES = {0, 1, 2, 3, 4, 6};
 
     /**
-     * Optimistic window for a drive-mode write: the adapter may keep returning
-     * the old mode for a second or two, so its echo is ignored until the car
-     * confirms. After {@link #DRIVE_MODE_ECHO_MS} the real value wins again, so
-     * a rejected command visibly reverts instead of sticking.
-     */
-    private static final long DRIVE_MODE_ECHO_MS = 3000L;
-    private volatile int requestedDriveMode = -1;
-    private volatile long requestedDriveModeAt = 0L;
-
-    /**
      * Writes {@code car.drive_setting.drive_mode} through the same
      * {@link GwmAdapter#set} path seat heating and radio use. The adapter's
      * setter (CarDriveSettingDataManager.getPropertyDataFromDriveMode) expects
@@ -216,30 +209,10 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         if (driveModeName(mode) == null) {
             return false;
         }
-        requestedDriveMode = mode;
-        requestedDriveModeAt = System.currentTimeMillis();
-        boolean accepted = hub.set(DRIVE_MODE, String.valueOf(mode));
-        if (!accepted) {
-            requestedDriveMode = -1;
-            return false;
-        }
-        state.driveMode = mode;
-        notifyListeners();
-        return true;
-    }
-
-    private void applyDriveMode(int reportedMode) {
-        int requested = requestedDriveMode;
-        if (requested >= 0 && System.currentTimeMillis() - requestedDriveModeAt < DRIVE_MODE_ECHO_MS) {
-            if (reportedMode == requested) {
-                requestedDriveMode = -1;
-            } else {
-                return; // still the pre-write value; keep the optimistic one
-            }
-        } else {
-            requestedDriveMode = -1;
-        }
-        state.driveMode = reportedMode;
+        // A successful adapter transaction only means "sent". The hub filters
+        // repeated readings, so a rejected request might never get a new callback.
+        // Leave the active mode on the last report until the car confirms a change.
+        return hub.set(DRIVE_MODE, String.valueOf(mode));
     }
 
     // Flag decoder targets; one switch keeps the almost identical branches out.
@@ -295,12 +268,6 @@ public final class CarRepository implements GwmAdapter.TopicListener {
                 break;
             default:
                 break;
-        }
-    }
-
-    private void notifyListeners() {
-        for (Listener listener : listeners) {
-            listener.onCarStateChanged(state);
         }
     }
 
@@ -365,12 +332,12 @@ public final class CarRepository implements GwmAdapter.TopicListener {
         for (int wheel = 0; wheel < 4; wheel++) {
             int pressureIndex = wheel * 2;
             int tempIndex = wheel * 2 + 1;
-            if (pressureIndex < parsed.length && Parsing.isFinite(parsed[pressureIndex])) {
-                state.tyrePressureBar[wheel] = parsed[pressureIndex];
-            }
-            if (tempIndex < parsed.length && Parsing.isFinite(parsed[tempIndex])) {
-                state.tyreTempC[wheel] = parsed[tempIndex];
-            }
+            // Each frame describes all wheels. Never mix a new pressure with
+            // an earlier temperature when a slot is missing or malformed.
+            float bar = pressureIndex < parsed.length ? parsed[pressureIndex] : Float.NaN;
+            float temp = tempIndex < parsed.length ? parsed[tempIndex] : Float.NaN;
+            state.tyrePressureBar[wheel] = bar > 0f ? bar : Float.NaN;
+            state.tyreTempC[wheel] = temp >= -273.15f ? temp : Float.NaN;
         }
     }
 }

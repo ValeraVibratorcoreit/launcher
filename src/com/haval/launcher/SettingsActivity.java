@@ -33,6 +33,7 @@ public final class SettingsActivity extends Activity {
     private static final int REQUEST_IMPORT = 207;
     private static final int REQUEST_STORAGE = 208;
 
+    private SplitCard splitCard;
     private ThemeStore themeStore;
     private ThemeStore.Palette palette;
     private GwmAdapter adapter;
@@ -68,6 +69,42 @@ public final class SettingsActivity extends Activity {
 
         container.addView(themesCard());
         container.addView(Ui.gap(this, Ui.dp(this, 14)));
+        splitCard = new SplitCard(this, palette);
+        splitCard.refresh();
+        container.addView(splitCard, Ui.matchW(Ui.dp(this, 220)));
+        container.addView(Ui.gap(this, Ui.dp(this, 14)));
+        if (android.os.Build.VERSION.SDK_INT == 28) {
+            android.widget.Switch local = new android.widget.Switch(this);
+            local.setText("Сплит для ГУ V35 · локальный ADB");
+            local.setTextSize(16 * Ui.scale(this));
+            local.setTextColor(palette.ink);
+            local.setChecked(new SplitPair(this).localMode());
+            local.setOnClickListener(v -> {
+                boolean enable = local.isChecked();
+                local.setChecked(!enable);
+                if (!SplitPair.parked(this)) return;
+                Runnable change = () -> {
+                    SplitService.cancelPending();
+                    new SplitPair(this).setLocalMode(enable);
+                    local.setChecked(enable);
+                    splitCard.refresh();
+                };
+                if (!enable) {
+                    change.run();
+                    return;
+                }
+                new android.app.AlertDialog.Builder(this).setTitle("Сплит для V35")
+                        .setMessage("Для ГУ без штатного разделителя. Нужен уже разрешённый локальный "
+                                + "ADB на 127.0.0.1:5555. Он используется для запуска выбранных окон "
+                                + "и изменения их размера. Служба «Сплит» показывает ручку, пока открыта пара. "
+                                + "Потяни её для изменения размера или нажми для обмена. При смене режима "
+                                + "автозапуск выключится.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Включить", (d, w) -> change.run()).show();
+            });
+            container.addView(local, Ui.matchW(Ui.dp(this, 48)));
+            container.addView(Ui.gap(this, Ui.dp(this, 14)));
+        }
         container.addView(autoHeatCard());
         container.addView(Ui.gap(this, Ui.dp(this, 14)));
         container.addView(notifyCard());
@@ -868,10 +905,14 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+<<<<<<< Updated upstream
         if (requestCode == REQUEST_OVERLAY) {
             // Permission screen returns no useful result code; onResume finishes it.
             return;
         }
+=======
+        if (splitCard != null && splitCard.result(requestCode, resultCode, data)) return;
+>>>>>>> Stashed changes
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
@@ -891,6 +932,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+<<<<<<< Updated upstream
         // Finish a pending overlay enable once the permission has been granted.
         if (overlayPending && OverlayService.canStart(this)) {
             overlayPending = false;
@@ -898,6 +940,15 @@ public final class SettingsActivity extends Activity {
         }
         if (overlayButton != null) {
             overlayButton.setText(overlayLabel());
+=======
+        splitCard.refresh();
+        Car.get(this).updates.listen(this::onUpdateChanged);
+        if (waitingForInstallPermission) {
+            waitingForInstallPermission = false;
+            if (getPackageManager().canRequestPackageInstalls()) {
+                installUpdate();
+            }
+>>>>>>> Stashed changes
         }
         Car.get(this).media.refresh();
     }

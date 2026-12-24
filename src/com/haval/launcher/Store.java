@@ -62,17 +62,19 @@ final class Store {
         IO.execute(() -> writeNow(dir, name, text));
     }
 
-    static void writeNow(File dir, String name, String text) {
+    static boolean writeNow(File dir, String name, String text) {
         File tmp = new File(dir, name + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
             out.getFD().sync();
         } catch (Exception failed) {
             Log.w("HavalLauncher", "store " + name + " write failed: " + failed);
-            return;
+            return false;
         }
         if (!tmp.renameTo(new File(dir, name))) {
             Log.w("HavalLauncher", "store " + name + " rename failed");
+            return false;
         }
+        return true;
     }
 }

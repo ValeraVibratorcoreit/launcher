@@ -105,8 +105,15 @@ public final class HomeActivity extends Activity
 
     private TextView clockView, dateView, tempOutsideView, tempInsideView;
     private CarPanelView carPanel;
+<<<<<<< Updated upstream
     private final TextView[] tyrePressure = new TextView[4];
     private final TextView[] tyreSub = new TextView[4];
+=======
+    private final TyreGauge[] tyres = new TyreGauge[4];
+    private View dockDone, dockAdd;
+    private final android.graphics.Rect dockBounds = new android.graphics.Rect();
+    private boolean closingDock;
+>>>>>>> Stashed changes
     private TextView driveModeView;
     private TextView batteryView, coolantView, odoView;
     private FuelTankView fuelTank;
@@ -161,6 +168,24 @@ public final class HomeActivity extends Activity
     };
 
     private boolean uiBroken;
+    private SplitCard splitCard;
+    private static boolean firstHome = true;
+    private boolean autoPending;
+
+    private void cancelAutoPair() {
+        autoPending = false;
+        clock.removeCallbacks(autoPair);
+    }
+
+    private void startPairIfIdle() {
+        if (hasWindowFocus() && !isFinishing() && !isDestroyed() && !isInMultiWindowMode()
+                && !layoutEditing && !dockEditing && !screensaverVisible && !island.hasSticky()
+                && !car.car.state().moving() && !HomeFocusGuard.suppressed()) {
+            SplitLaunchActivity.open(this, true);
+        }
+    }
+
+    private final Runnable autoPair = this::startPairIfIdle;
     /** Previous window focus, so a loss caused by the vendor bar can be detected. */
     private boolean hadWindowFocus;
 
@@ -201,7 +226,12 @@ public final class HomeActivity extends Activity
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideStatusBarShade();
+            if (autoPending) {
+                autoPending = false;
+                clock.postDelayed(autoPair, 1800L);
+            }
         } else if (hadWindowFocus) {
+            cancelAutoPair();
             // The vendor Split bar / a system window took focus. During the
             // post-ignition window only, try once to take it back.
             scheduleFocusRestore("смена фокуса");
@@ -210,7 +240,26 @@ public final class HomeActivity extends Activity
     }
 
     @Override
+<<<<<<< Updated upstream
     protected void onPause() {
+=======
+    protected void onResume() {
+        super.onResume();
+        if (!uiBroken) {
+            HomeLauncher.setResumed(this, true);
+            splitCard.refresh();
+            if (firstHome) {
+                firstHome = false;
+                autoPending = new SplitPair(this).automatic();
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        cancelAutoPair();
+        HomeLauncher.setResumed(this, false);
+>>>>>>> Stashed changes
         super.onPause();
         if (isChangingConfigurations() || !hadWindowFocus || uiBroken) {
             return;
@@ -258,8 +307,23 @@ public final class HomeActivity extends Activity
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            cancelAutoPair();
+            SplitService.cancelPending();
             // A tap means the person is using the screen: do not pull it back.
             HomeFocusGuard.suppressBriefly();
+<<<<<<< Updated upstream
+=======
+            parkedSinceMs = SystemClock.elapsedRealtime();
+            closingDock = dockEditing && dockView.getGlobalVisibleRect(dockBounds)
+                    && !dockBounds.contains((int) event.getRawX(), (int) event.getRawY());
+            if (closingDock) setDockEditing(false);
+        }
+        // Dismiss without launching a card or operating a control underneath.
+        if (closingDock) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) closingDock = false;
+            return true;
+>>>>>>> Stashed changes
         }
         return super.dispatchTouchEvent(event);
     }
@@ -399,12 +463,17 @@ public final class HomeActivity extends Activity
         startSafely("seats.stop", () -> car.seats.removeListener(this));
         startSafely("media.stop", () -> car.media.removeListener(this));
         startSafely("events.stop", () -> car.removeEventListener(this));
+        // Active alerts are replayed on start. A resolved alert must not survive
+        // in the old island if the resolution arrived while Home was hidden.
+        island.reset();
         startSafely("weather.stop", weather::stop);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        cancelAutoPair();
+        SplitService.cancelPending();
         handleScreensaverIntent(intent);
         handleVisualDebugIntent(intent);
         handleStatsIntent(intent);
@@ -577,19 +646,16 @@ public final class HomeActivity extends Activity
             hideScreensaverNow();
             return;
         }
-        CarState state = car.car.state();
-        if (state.moving()) {
+        float speed = car.car.state().speedKmh;
+        // The editor's walking-pace threshold is too high for the parking clock.
+        if (island.hasSticky() || (!Float.isNaN(speed) && speed != 0f)) {
             parkedSinceMs = -1L;
             hideScreensaverNow();
             return;
         }
-        boolean speedKnown = !Float.isNaN(state.speedKmh);
-        boolean parked = speedKnown || ScreensaverConfig.debugParked(this);
-        if (!parked) {
+        if (Float.isNaN(speed) && !ScreensaverConfig.debugParked(this)) {
+            // Keep a manually opened preview on a phone without vehicle data.
             parkedSinceMs = -1L;
-            if (!screensaverVisible) {
-                hideScreensaverNow();
-            }
             return;
         }
         long now = SystemClock.elapsedRealtime();
@@ -608,6 +674,8 @@ public final class HomeActivity extends Activity
             return;
         }
         CarState state = car.car.state();
+        if (layoutEditing || dockEditing || island.hasSticky()
+                || (!Float.isNaN(state.speedKmh) && state.speedKmh != 0f)) return;
         screensaverView = new ScreensaverView(this, themeStore.resolve(state),
                 ThemeStore.isNightState(state), this::onScreensaverTouched);
         screensaverView.setCarState(state);
@@ -661,11 +729,21 @@ public final class HomeActivity extends Activity
 
         board = new BoardLayout(this);
         board.setColors(accent, line);
+<<<<<<< Updated upstream
         board.addCard(LayoutStore.CAR, scaledCard(buildCarCard()));
         board.addCard(LayoutStore.RADIO, scaledCard(buildRadioCard()));
         board.addCard(LayoutStore.WEATHER, scaledCard(buildWeatherCard()));
         board.addCard(LayoutStore.TRIP, scaledCard(buildTripCard()));
         board.addCard(LayoutStore.DRIVE, scaledCard(buildDriveCard()));
+=======
+        board.addCard(LayoutStore.CAR, scaledCard(buildCarCard(), 274, 260));
+        board.addCard(LayoutStore.RADIO, scaledCard(buildRadioCard(), 280, 278));
+        board.addCard(LayoutStore.WEATHER, scaledCard(buildWeatherCard(), 280, 84));
+        board.addCard(LayoutStore.TRIP, scaledCard(buildTripCard(), 274, 158));
+        board.addCard(LayoutStore.DRIVE, scaledCard(buildDriveCard(), 350, 155));
+        splitCard = new SplitCard(this, palette);
+        board.addCard(LayoutStore.SPLIT, scaledCard(splitCard, 320, 218));
+>>>>>>> Stashed changes
         board.setLayout(layoutStore.load());
         board.setListener(this);
         root.addView(board, rowParams(0, 1f));
@@ -679,6 +757,8 @@ public final class HomeActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         editorBar = buildEditorBar();
+        // Empty areas between buttons must not pass taps to hidden dock apps.
+        editorBar.setClickable(true);
         FrameLayout.LayoutParams barP = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Ui.isPortrait(this) ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(124),
@@ -695,7 +775,8 @@ public final class HomeActivity extends Activity
     }
 
     private void createIsland(float size) {
-        if (island != null) {
+        boolean replacing = island != null;
+        if (replacing) {
             frame.removeView(island);
         }
         island = new IslandView(this, size);
@@ -703,6 +784,10 @@ public final class HomeActivity extends Activity
                 island.pillHeight(), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         frame.addView(island, lp);
         island.setOnTouchListener(new IslandDrag());
+        if (replacing) {
+            island.setPlaceholder(true);
+            car.alerts.replayActiveSticky(this);
+        }
         positionIsland();
     }
 
@@ -973,8 +1058,14 @@ public final class HomeActivity extends Activity
         // blocks. A text summary outside the car was redundant and noisy.
 
         LinearLayout stats = Ui.row(this);
+<<<<<<< Updated upstream
         batteryView = statTile(stats, "АКБ", false);
         coolantView = statTile(stats, "Двигатель", false);
+=======
+        stats.setBackground(Ui.round(Ui.alpha(soft, 184), dp(16)));
+        batteryView = statTile(stats, "АКБ", false);
+        coolantView = statTile(stats, "Мотор", false);
+>>>>>>> Stashed changes
         odoView = statTile(stats, "Пробег, км", true);
         card.addView(stats, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
@@ -1522,7 +1613,7 @@ public final class HomeActivity extends Activity
         EventJournal.record("режим движения", "запрос " + name + " (" + mode + ") → "
                 + (accepted ? "принят адаптером" : "нет связи с gwm_adapter"));
         if (accepted) {
-            island.show("Режим: " + name, "Команда отправлена в машину", accent, null);
+            island.show("Запрошен режим «" + name + "»", "Ждём подтверждения автомобиля", accent, null);
         } else {
             island.show("Режим не изменён", "Нет связи с gwm_adapter", WARN, null);
         }
@@ -1573,7 +1664,6 @@ public final class HomeActivity extends Activity
             LayoutStore.Layout d = layoutStore.defaults();
             board.setLayout(d);
             createIsland(d.islandSize);
-            island.setPlaceholder(true);
             refreshEditorBar();
         }));
         rowB.addView(spacerH(dp(8)));
@@ -1619,7 +1709,7 @@ public final class HomeActivity extends Activity
         snapshot = board.layout().copy();
         board.setEditing(true);
         island.setPlaceholder(true);
-        dockView.animate().alpha(0f).setDuration(150);
+        dockView.setVisibility(View.INVISIBLE);
         editorBar.setAlpha(0f);
         editorBar.setTranslationY(dp(40));
         editorBar.setVisibility(View.VISIBLE);
@@ -1646,7 +1736,7 @@ public final class HomeActivity extends Activity
         }
         island.setPlaceholder(false);
         positionIsland();
-        dockView.animate().alpha(1f).setDuration(150);
+        dockView.setVisibility(View.VISIBLE);
         editorBar.animate().alpha(0f).translationY(dp(40)).setDuration(180)
                 .withEndAction(() -> editorBar.setVisibility(View.GONE));
     }
@@ -1660,7 +1750,6 @@ public final class HomeActivity extends Activity
         }
         l.islandSize = next;
         createIsland(next);
-        island.setPlaceholder(true);
         refreshEditorBar();
     }
 
@@ -1814,6 +1903,7 @@ public final class HomeActivity extends Activity
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (splitCard != null && splitCard.result(requestCode, resultCode, data)) return;
         if (requestCode == REQUEST_ADD_APP && resultCode == RESULT_OK && data != null) {
             String pkg = data.getStringExtra(AppPickerActivity.EXTRA_PKG);
             String cls = data.getStringExtra(AppPickerActivity.EXTRA_CLS);
@@ -1894,10 +1984,16 @@ public final class HomeActivity extends Activity
         applyLightState(state);
         applyDriveModeCard(state);
 
+<<<<<<< Updated upstream
         batteryView.setText(fmt(state.batteryVoltage, 1, " В"));
         boolean lowBattery = !Float.isNaN(state.batteryVoltage) && state.batteryVoltage > 1f
                 && state.batteryVoltage < 11.5f;
         batteryView.setTextColor(lowBattery ? WARN : ink);
+=======
+        boolean hasVoltage = Float.isFinite(state.batteryVoltage) && state.batteryVoltage > 1f;
+        batteryView.setText(hasVoltage ? fmt(state.batteryVoltage, 1, " В") : "—");
+        batteryView.setTextColor(hasVoltage && state.batteryVoltage < 11.5f ? WARN : ink);
+>>>>>>> Stashed changes
         coolantView.setText(fmt(state.coolantTempC, 0, "°C"));
         coolantView.setTextColor(!Float.isNaN(state.coolantTempC)
                 && state.coolantTempC >= 105f ? WARN : ink);
@@ -2032,7 +2128,8 @@ public final class HomeActivity extends Activity
     public void onEvent(Car.Event event) {
         guarded("onEvent", () -> {
             // A warning must not be hidden behind the parking screen.
-            if (screensaverVisible && event.level >= Car.Event.WARN) {
+            if (event.level >= Car.Event.WARN) {
+                parkedSinceMs = SystemClock.elapsedRealtime();
                 hideScreensaverNow();
             }
             int color = event.level == Car.Event.CRITICAL ? WARN
@@ -2131,11 +2228,18 @@ public final class HomeActivity extends Activity
 
     private TextView statTile(LinearLayout parent, String label, boolean last) {
         LinearLayout tile = Ui.column(this);
+<<<<<<< Updated upstream
         tile.setBackground(Ui.round(soft, dp(14)));
         int pad = dp(10);
         tile.setPadding(pad, dp(6), pad, dp(6));
         tile.addView(Ui.label(this, 15, muted, false, label));
         TextView value = text(24, ink, true);
+=======
+        tile.setPadding(dp(3), dp(5), dp(3), dp(5));
+        tile.setGravity(Gravity.CENTER);
+        tile.addView(Ui.label(this, 13, muted, false, label), Ui.wrap());
+        TextView value = text(19, ink, true);
+>>>>>>> Stashed changes
         value.setText("—");
         value.setSingleLine(true);
         tile.addView(value);

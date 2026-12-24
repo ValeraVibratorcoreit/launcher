@@ -20,12 +20,13 @@ public final class LayoutStore {
     public static final String WEATHER = "weather";
     public static final String TRIP = "trip";
     public static final String DRIVE = "drive";
+    public static final String SPLIT = "split";
     // LIGHTS ("lights") is retired: the lamps are drawn inside the CAR card.
     // FUEL ("fuel") is retired too: instant consumption and the brake pedal
     // were removed by user decision. Saved layouts that still contain either
     // key are silently ignored by {@link #load()} because the loop only walks
     // this array.
-    public static final String[] CARDS = {CAR, RADIO, WEATHER, TRIP, DRIVE};
+    public static final String[] CARDS = {CAR, RADIO, WEATHER, TRIP, DRIVE, SPLIT};
 
     /**
      * Upper bound for the scrollable grid height. The board only grows to
@@ -41,6 +42,7 @@ public final class LayoutStore {
             case WEATHER: return "Погода";
             case TRIP: return "Поездка";
             case DRIVE: return "Режим движения";
+            case SPLIT: return "Сплит";
             default: return id;
         }
     }
@@ -125,6 +127,7 @@ public final class LayoutStore {
             // the editor lists them as "+ Название". Sizes are their comfortable
             // minimum when shown.
             l.cells.put(DRIVE, hiddenCell(0, 0, 6, 3));
+            appendSplit(l);
             return l;
         }
         Layout l = new Layout(12, 6);
@@ -133,7 +136,20 @@ public final class LayoutStore {
         l.cells.put(WEATHER, new Cell(8, 0, 4, 2));
         l.cells.put(TRIP, new Cell(8, 2, 4, 4));
         l.cells.put(DRIVE, hiddenCell(0, 0, 4, 2));
+        appendSplit(l);
         return l;
+    }
+
+    // Put the pair below the existing home screen without shifting any saved card.
+    private static void appendSplit(Layout l) {
+        Cell split = defaultCell(SPLIT, l.cols);
+        if (l.rows <= MAX_ROWS - split.h) {
+            split.row = l.rows;
+            l.rows += split.h;
+        } else {
+            split.visible = false;
+        }
+        l.cells.put(SPLIT, split);
     }
 
     /**
@@ -153,6 +169,8 @@ public final class LayoutStore {
                 return portrait ? new Cell(0, 7, 6, 2) : new Cell(8, 0, 4, 2);
             case TRIP:
                 return portrait ? new Cell(0, 9, 6, 3) : new Cell(8, 2, 4, 4);
+            case SPLIT:
+                return portrait ? new Cell(0, 12, 6, 3) : new Cell(0, 6, 6, 4);
             case DRIVE:
                 return portrait ? new Cell(0, 0, 6, 3) : new Cell(0, 0, 4, 2);
             default:
@@ -169,11 +187,9 @@ public final class LayoutStore {
 
     public Layout load() {
         Layout l = defaults();
-        String json = prefs.getString(key(), null);
-        if (json == null) {
-            return l;
-        }
         try {
+            String json = prefs.getString(key(), null);
+            if (json == null) return l;
             JSONObject o = new JSONObject(json);
             JSONObject cells = o.getJSONObject("cells");
             int deepestRow = l.baseRows;
@@ -189,21 +205,28 @@ public final class LayoutStore {
                 cell.visible = c.optBoolean("v", true);
                 // Older builds clamped cells to the viewport; newer ones let the
                 // board grow downward, so accept anything within MAX_ROWS.
-                if (cell.col >= 0 && cell.row >= 0 && cell.w > 0 && cell.h > 0
-                        && cell.col + cell.w <= l.cols
-                        && cell.row + cell.h <= MAX_ROWS) {
-                    l.cells.put(id, cell);
-                    if (cell.visible) {
-                        deepestRow = Math.max(deepestRow, cell.row + cell.h);
-                    }
+                if (cell.col < 0 || cell.row < 0 || cell.w <= 0 || cell.h <= 0
+                        || cell.col > l.cols - cell.w || cell.row > MAX_ROWS - cell.h) {
+                    return defaults();
+                }
+                l.cells.put(id, cell);
+                if (cell.visible) deepestRow = Math.max(deepestRow, cell.row + cell.h);
+            }
+            for (Cell a : l.cells.values()) {
+                for (Cell b : l.cells.values()) {
+                    if (a != b && a.visible && b.visible && a.intersects(b)) return defaults();
                 }
             }
             // Rows are not persisted: derive them from the saved cells so the
             // scroll extent is restored exactly.
             l.rows = Math.min(MAX_ROWS, deepestRow);
+            if (!cells.has(SPLIT)) appendSplit(l);
             l.islandX = (float) o.optDouble("ix", l.islandX);
             l.islandY = (float) o.optDouble("iy", l.islandY);
             l.islandSize = (float) o.optDouble("is", l.islandSize);
+            if (!(l.islandX >= 0f && l.islandX <= 1f)) l.islandX = 0.5f;
+            if (!(l.islandY >= 0f && l.islandY <= 1f)) l.islandY = 0.012f;
+            if (!(l.islandSize >= 0.7f && l.islandSize <= 1.6f)) l.islandSize = 1f;
         } catch (Exception corrupt) {
             return defaults();
         }

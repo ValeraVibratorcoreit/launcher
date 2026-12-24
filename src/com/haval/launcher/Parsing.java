@@ -45,7 +45,8 @@ final class Parsing {
             return Float.NaN;
         }
         try {
-            return Float.parseFloat(cleaned);
+            float value = Float.parseFloat(cleaned);
+            return isFinite(value) ? value : Float.NaN;
         } catch (NumberFormatException notANumber) {
             return Float.NaN;
         }

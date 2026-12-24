@@ -458,21 +458,30 @@ public final class CarHealth implements CarRepository.Listener {
         if (!summaryEnabled()) {
             return;
         }
+        Car.Event event = tripSummary(s, car.seats.state());
+        if (event != null) car.post(event);
+    }
+
+    static Car.Event tripSummary(CarState s, SeatHeatController.Seats seats) {
         List<String> parts = new ArrayList<String>();
         boolean problem = false;
-        boolean anyTyre = false;
+        int reported = 0;
         boolean badTyre = false;
         for (float bar : s.tyrePressureBar) {
-            if (!Float.isNaN(bar) && bar > 0f) {
-                anyTyre = true;
+            if (Float.isFinite(bar) && bar > 0f) {
+                reported++;
                 badTyre |= CarState.tyrePressureBad(bar);
             }
         }
-        if (anyTyre) {
-            parts.add(badTyre ? "шины: проверьте давление" : "шины в норме");
-            problem |= badTyre;
+        if (badTyre) {
+            parts.add("проверьте давление в шинах");
+            problem = true;
+        } else if (reported == s.tyrePressureBar.length) {
+            parts.add("давление в норме");
+        } else if (reported > 0) {
+            parts.add("TPMS: данные " + reported + " из " + s.tyrePressureBar.length + " колёс");
         }
-        if (!Float.isNaN(s.rangeKm) && s.rangeKm > 0f) {
+        if (Float.isFinite(s.rangeKm) && s.rangeKm >= 0f) {
             parts.add("запас " + Math.round(s.rangeKm) + " км");
             problem |= s.rangeKm < 60f;
         }
@@ -483,7 +492,6 @@ public final class CarHealth implements CarRepository.Listener {
             }
             parts.add(t);
         }
-        SeatHeatController.Seats seats = car.seats.state();
         if (seats.known && (seats.driver > 0 || seats.passenger > 0)) {
             parts.add("подогрев включён");
         }
@@ -491,13 +499,11 @@ public final class CarHealth implements CarRepository.Listener {
             parts.add("открыта дверь");
             problem = true;
         }
-        if (parts.isEmpty()) {
-            return;
-        }
+        if (parts.isEmpty()) return null;
         String sub = android.text.TextUtils.join(" · ", parts);
         sub = Character.toUpperCase(sub.charAt(0)) + sub.substring(1);
-        car.post(new Car.Event("summary", problem ? "Перед поездкой" : "Готово к поездке", sub,
-                problem ? Car.Event.WARN : Car.Event.INFO, false));
+        return new Car.Event("summary", "Перед поездкой", sub,
+                problem ? Car.Event.WARN : Car.Event.INFO, false);
     }
 
     private void save() {

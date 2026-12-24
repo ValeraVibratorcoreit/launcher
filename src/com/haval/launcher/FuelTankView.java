@@ -20,7 +20,7 @@ public final class FuelTankView extends View {
 
     private final Paint tankPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint liquidPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path clip = new Path();
     private final Path wavePath = new Path();
     private final RectF rect = new RectF();
 
@@ -36,8 +36,6 @@ public final class FuelTankView extends View {
     public FuelTankView(Context context) {
         super(context);
         tankPaint.setStyle(Paint.Style.STROKE);
-        textPaint.setColor(Color.parseColor("#dfe6ee"));
-        textPaint.setTextAlign(Paint.Align.CENTER);
         waveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
         waveAnimator.setDuration(2600);
         waveAnimator.setRepeatCount(ValueAnimator.INFINITE);
@@ -54,10 +52,19 @@ public final class FuelTankView extends View {
     }
 
     public void setPercent(float percent) {
-        hasData = !Float.isNaN(percent);
-        targetPercent = hasData ? Math.max(0f, Math.min(100f, percent)) : 0f;
+        boolean valid = Float.isFinite(percent) && percent >= 0f && percent <= 100f;
+        float next = valid ? percent : 0f;
+        if (valid == hasData && next == targetPercent) return;
+        hasData = valid;
+        targetPercent = next;
         if (levelAnimator != null) {
             levelAnimator.cancel();
+        }
+        updateWave();
+        if (!valid || !isShown()) {
+            displayedPercent = targetPercent;
+            invalidate();
+            return;
         }
         levelAnimator = ValueAnimator.ofFloat(displayedPercent, targetPercent);
         levelAnimator.setDuration(700);
@@ -69,14 +76,25 @@ public final class FuelTankView extends View {
     }
 
     @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        waveAnimator.start();
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        aggregatedVisible = visible;
+        updateWave();
+    }
+
+    private boolean aggregatedVisible;
+
+    private void updateWave() {
+        boolean wave = aggregatedVisible && hasData && targetPercent > 0f && targetPercent < 100f;
+        if (wave && !waveAnimator.isStarted()) waveAnimator.start();
+        else if (!wave && waveAnimator.isStarted()) waveAnimator.cancel();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        aggregatedVisible = false;
         waveAnimator.cancel();
+        displayedPercent = targetPercent;
         if (levelAnimator != null) {
             levelAnimator.cancel();
         }
@@ -97,13 +115,14 @@ public final class FuelTankView extends View {
         rect.set(strokeW, strokeW, w - strokeW, h - strokeW);
         canvas.drawRoundRect(rect, radius, radius, tankPaint);
 
+        if (!hasData || displayedPercent <= 0f) return;
         canvas.save();
-        Path clip = new Path();
+        clip.reset();
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
         canvas.clipPath(clip);
 
         float liquidTop = rect.bottom - (rect.height() * displayedPercent / 100f);
-        float waveAmp = Math.min(5f, w * 0.08f);
+        float waveAmp = displayedPercent >= 100f ? 0f : Math.min(5f, w * 0.08f);
         wavePath.reset();
         wavePath.moveTo(rect.left, rect.bottom + strokeW);
         int steps = 16;

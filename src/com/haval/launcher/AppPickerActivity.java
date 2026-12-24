@@ -26,6 +26,8 @@ import java.util.List;
 public final class AppPickerActivity extends Activity {
 
     public static final String EXTRA_PKG = "pkg";
+    static final String EXTRA_SIDE = "split_side";
+    static final String EXTRA_EXCLUDE = "exclude_pkg";
     public static final String EXTRA_CLS = "cls";
 
     private float density;
@@ -42,7 +44,8 @@ public final class AppPickerActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("Добавить приложение");
+        String side = getIntent().getStringExtra(EXTRA_SIDE);
+        title.setText(side == null ? "Добавить приложение" : side);
         title.setTextColor(Color.parseColor("#eef2f6"));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
@@ -52,6 +55,12 @@ public final class AppPickerActivity extends Activity {
         ListView list = new ListView(this);
         list.setDivider(null);
         final List<DockStore.Entry> apps = new DockStore(this).installedLaunchable();
+        String exclude = getIntent().getStringExtra(EXTRA_EXCLUDE);
+        if (exclude != null) apps.removeIf(entry -> entry.pkg.equals(exclude));
+        TextView empty = Ui.label(this, 17, Color.WHITE, false, "Других доступных приложений нет");
+        empty.setGravity(Gravity.CENTER);
+        root.addView(empty, Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
+        list.setEmptyView(empty);
         list.setAdapter(new AppAdapter(apps));
         list.setOnItemClickListener((parent, view, position, id) -> {
             DockStore.Entry entry = apps.get(position);

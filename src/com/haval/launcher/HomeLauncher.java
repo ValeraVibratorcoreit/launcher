@@ -94,6 +94,7 @@ final class HomeLauncher {
      * (normal). Only own tasks are visible to a non-system app.
      */
     private static void moveOwnTaskToFront(Context app) {
+        if (HomeFocusGuard.suppressed()) return;
         try {
             ActivityManager manager =
                     (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
@@ -107,8 +108,8 @@ final class HomeLauncher {
                         || info.baseIntent.getComponent() == null) {
                     continue;
                 }
-                if (app.getPackageName().equals(
-                        info.baseIntent.getComponent().getPackageName())) {
+                if (HomeActivity.class.getName().equals(
+                        info.baseIntent.getComponent().getClassName())) {
                     task.moveToFront();
                     return;
                 }

@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -108,10 +109,27 @@ final class Backup {
         if (!"haval-launcher".equals(root.optString("app"))) {
             throw new IllegalArgumentException("это не резервная копия лаунчера");
         }
+        if (root.getInt("version") != VERSION) {
+            throw new IllegalArgumentException("неподдерживаемая версия резервной копии");
+        }
+        // Validate the entire input before committing even the first preferences file.
+        ArrayList<SharedPreferences.Editor> edits = new ArrayList<>();
+        JSONObject docs = root.has("files") ? root.getJSONObject("files") : new JSONObject();
+        Iterator<String> docNames = docs.keys();
+        while (docNames.hasNext()) {
+            String name = docNames.next();
+            if (!TripArchive.isArchiveName(name) && !java.util.Arrays.asList(Store.FILES).contains(name)) {
+                throw new IllegalArgumentException("неизвестный файл в резервной копии");
+            }
+            docs.getJSONObject(name);
+        }
         JSONObject prefs = root.getJSONObject("prefs");
         Iterator<String> names = prefs.keys();
         while (names.hasNext()) {
             String name = names.next();
+            if (!name.matches("[a-zA-Z0-9._-]+")) {
+                throw new IllegalArgumentException("неверное имя настроек");
+            }
             JSONObject values = prefs.getJSONObject(name);
             SharedPreferences.Editor ed = context.getSharedPreferences(name,
                     Context.MODE_PRIVATE).edit().clear();
@@ -133,24 +151,22 @@ final class Backup {
                         ed.putStringSet(key, set);
                         break;
                     }
-                    default: ed.putString(key, typed.optString("v")); break;
+                    case "s": ed.putString(key, typed.getString("v")); break;
+                    default: throw new IllegalArgumentException("неизвестный тип настройки");
                 }
             }
-            ed.commit();
+            // Restoring a pair must never opt this device into autonomous launching.
+            if ("split_pair".equals(name)) ed.putBoolean("auto", false).putBoolean("local", false);
+            edits.add(ed);
         }
-        JSONObject docs = root.optJSONObject("files");
-        if (docs != null) {
-            java.util.Iterator<String> docNames = docs.keys();
-            while (docNames.hasNext()) {
-                String name = docNames.next();
-                JSONObject d = docs.optJSONObject(name);
-                if (d == null) {
-                    continue;
-                }
-                if (TripArchive.isArchiveName(name)
-                        || java.util.Arrays.asList(Store.FILES).contains(name)) {
-                    Store.writeNow(context.getFilesDir(), name, d.toString());
-                }
+        for (SharedPreferences.Editor edit : edits) {
+            if (!edit.commit()) throw new java.io.IOException("не удалось записать настройки");
+        }
+        docNames = docs.keys();
+        while (docNames.hasNext()) {
+            String name = docNames.next();
+            if (!Store.writeNow(context.getFilesDir(), name, docs.getJSONObject(name).toString())) {
+                throw new java.io.IOException("не удалось записать " + name);
             }
         }
     }
