@@ -106,10 +106,10 @@ public final class SettingsActivity extends Activity {
         card.addView(updateStatus);
         updateCheck = rowButton("Проверить обновления", palette.ink);
         updateCheck.setOnClickListener(v -> updates.check(true));
-        card.addView(updateCheck);
+        card.addView(updateCheck, actionParams());
         updateInstall = rowButton("Скачать и установить", palette.accent);
         updateInstall.setOnClickListener(v -> installUpdate());
-        card.addView(updateInstall);
+        card.addView(updateInstall, actionParams());
         renderUpdate();
         return card;
     }
@@ -246,7 +246,7 @@ public final class SettingsActivity extends Activity {
         view.setGravity(Gravity.CENTER);
         view.setMinWidth(Ui.dp(this, 64));
         view.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        view.setBackground(Ui.round(palette.soft, Ui.dp(this, 14)));
+        view.setBackground(Ui.round(palette.soft, Ui.dp(this, 14), Ui.dp(this, 1), palette.line));
         return view;
     }
 
@@ -402,7 +402,7 @@ public final class SettingsActivity extends Activity {
                 wheel.setHomeButton(-1);
                 rebuild();
             });
-            card.addView(clear);
+            card.addView(clear, actionParams());
         }
         card.addView(Ui.gap(this, Ui.dp(this, 6)));
         int last = wheel.lastButton();
@@ -948,11 +948,17 @@ public final class SettingsActivity extends Activity {
         return card;
     }
 
+    private LinearLayout.LayoutParams actionParams() {
+        LinearLayout.LayoutParams params = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = Ui.dp(this, 10);
+        return params;
+    }
+
     private TextView rowButton(String label, int color) {
         TextView view = Ui.label(this, 17, color, true, label);
         int ph = Ui.dp(this, 16);
         view.setPadding(ph, Ui.dp(this, 14), ph, Ui.dp(this, 14));
-        view.setBackground(Ui.round(palette.soft, Ui.dp(this, 14)));
+        view.setBackground(Ui.round(palette.soft, Ui.dp(this, 14), Ui.dp(this, 1), palette.line));
         view.setLayoutParams(Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT));
         return view;
     }

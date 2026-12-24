@@ -1064,7 +1064,7 @@ public final class HomeActivity extends Activity
         srcMediaChip = sourceChip("Музыка");
         srcMediaChip.setOnClickListener(v -> setSource(true));
         sourceRow.addView(srcRadioChip);
-        sourceRow.addView(spacerH(dp(8)));
+        sourceRow.addView(spacerH(dp(12)));
         sourceRow.addView(srcMediaChip);
         sourceRow.setVisibility(View.GONE);
         LinearLayout.LayoutParams srcP = Ui.matchW(ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1102,7 +1102,7 @@ public final class HomeActivity extends Activity
 
     private LinearLayout buildRadioPane() {
         LinearLayout pane = Ui.column(this);
-        // Tapping the station name / wave opens the full-screen station list.
+        // Tapping the station name / frequency opens the full-screen station list.
         LinearLayout info = Ui.column(this);
         LinearLayout top = Ui.row(this);
         top.addView(Ui.badge(this, R.drawable.ic_radio, 0xffe54765));
@@ -1137,9 +1137,9 @@ public final class HomeActivity extends Activity
         radioScale = new RadioScaleView(this);
         radioScale.setColors(accent, muted, line);
         LinearLayout.LayoutParams scaleP = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42), 0f);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32), 0f);
         scaleP.topMargin = dp(4);
-        scaleP.bottomMargin = dp(8);
+        scaleP.bottomMargin = dp(3);
         info.addView(radioScale, scaleP);
         radioRtView = text(17, muted, false);
         radioRtView.setSingleLine(true);
@@ -1153,7 +1153,7 @@ public final class HomeActivity extends Activity
             LinearLayout presets = Ui.row(this);
             presets.setWeightSum(RadioPresets.SLOTS_PER_ROW);
             LinearLayout.LayoutParams params = Ui.matchW(dp(58));
-            params.topMargin = dp(4);
+            params.topMargin = dp(10);
             pane.addView(presets, params);
             presetRows[row] = presets;
         }
@@ -1172,12 +1172,12 @@ public final class HomeActivity extends Activity
             renderRadioPlay(car.radio.info().playing);
         });
         controls.addView(previous, new LinearLayout.LayoutParams(dp(72), dp(58)));
-        controls.addView(spacerH(dp(16)));
+        controls.addView(spacerH(dp(20)));
         controls.addView(radioPlayBtn, new LinearLayout.LayoutParams(dp(84), dp(58)));
-        controls.addView(spacerH(dp(16)));
+        controls.addView(spacerH(dp(20)));
         controls.addView(next, new LinearLayout.LayoutParams(dp(72), dp(58)));
         LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(58));
-        controlsParams.topMargin = dp(9);
+        controlsParams.topMargin = dp(12);
         pane.addView(controls, controlsParams);
         renderRadioPlay(car.radio.info().playing);
         return pane;
@@ -1313,7 +1313,7 @@ public final class HomeActivity extends Activity
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (slot % RadioPresets.SLOTS_PER_ROW != 0) {
-                lp.rightMargin = dp(6);
+                lp.rightMargin = dp(10);
             }
             presetRows[(slot - 1) / RadioPresets.SLOTS_PER_ROW].addView(chip, lp);
         }
