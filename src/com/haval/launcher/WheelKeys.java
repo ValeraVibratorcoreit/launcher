@@ -91,6 +91,10 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         LearnListener learning = learner;
         if (state == RELEASE) {
             lastButton = button;
+            if (button >= 1002 && button <= 1004) {
+                logTuner(button, "отпускание");
+                car.mainHandler().postDelayed(() -> logTuner(button, "через 1,5 с"), 1500);
+            }
             if (learning != null) {
                 learner = null;
                 learning.onButton(button);
@@ -101,6 +105,12 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
             lastButton = button;
             mediaPress(button, car.media.track());
         }
+    }
+
+    private void logTuner(int button, String phase) {
+        EventJournal.record("руль", "Кнопка " + button + ", " + phase
+                + ", play_state=" + car.hub.value(RadioController.PLAY_STATE)
+                + ", канал=" + car.hub.value(RadioController.CUR_CHANNEL));
     }
 
     static int[] parse(String value) {
@@ -120,7 +130,7 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
     }
 
     private void mediaPress(int button, MediaHub.Track before) {
-        if (!enabled()) {
+        if (!enabled() || car.radio.playRequested()) {
             return;
         }
         final boolean next;
@@ -138,7 +148,7 @@ public final class WheelKeys implements GwmAdapter.TopicListener {
         car.mainHandler().postDelayed(() -> {
             MediaHub.Track now = car.media.track();
             String nowSig = now == null ? "" : now.pkg + "|" + now.title + "|" + now.artist;
-            if (!sig.equals(nowSig)) {
+            if (!enabled() || car.radio.playRequested() || now == null || !now.playing || !sig.equals(nowSig)) {
                 return; // the system routed the key itself
             }
             if (next) {

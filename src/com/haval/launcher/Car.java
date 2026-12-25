@@ -92,6 +92,9 @@ public final class Car {
         autoHeat = new AutoHeat(app, this);
         alerts = new AlertMonitor(this);
         media = new MediaHub(app);
+        media.addListener(track -> {
+            if (track != null && track.playing) radio.onOtherPlayerStarted();
+        });
         trips = new TripLog(app, this);
         // Snapshot a finished year before the live log can evict its oldest
         // trips (400-entry cap). No-op while the current year is still open.

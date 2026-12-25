@@ -341,6 +341,17 @@ public final class RadioController implements GwmAdapter.TopicListener {
         return true;
     }
 
+    // While paused the factory tuner can lose focus without another change
+    // in PLAY_STATE. Don't restart over a player selected during that gap.
+    void onOtherPlayerStarted() {
+        if (!resume && !returning) return;
+        cancelStart();
+        resume = false;
+        syncAudio();
+        fire();
+        EventJournal.record("радио", "Другой плеер активен, автовозврат отменён");
+    }
+
     void stopForFocusLoss() {
         cancelStart();
         resume = false;
@@ -430,7 +441,10 @@ public final class RadioController implements GwmAdapter.TopicListener {
 
     /** Pause then play, spaced out: the only sequence that routes radio audio here. */
     private void kickAudio() {
+        // Keep the origin through the final 300 ms before PLAY.
+        boolean autoReturn = returning;
         cancelStart();
+        returning = autoReturn;
         starting = true;
         if (audio.check()) {
             syncAudio();
@@ -447,7 +461,7 @@ public final class RadioController implements GwmAdapter.TopicListener {
             syncAudio();
             return;
         }
-        starting = false;
+        starting = returning = false;
         info.playing = hub.set(PLAY_ACTION, String.valueOf(ACTION_PLAY));
         if (!info.playing) EventJournal.record("радио", "ГУ не приняло включение");
         syncAudio();

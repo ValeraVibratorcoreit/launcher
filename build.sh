@@ -54,7 +54,7 @@ echo "==> aapt2 compile+link"
   "$OUT/compiled_res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 28 --target-sdk-version 34 \
-  --version-code "${VERSION_CODE:-24}" --version-name "${VERSION_NAME:-3.1.4}"
+  --version-code "${VERSION_CODE:-25}" --version-name "${VERSION_NAME:-3.1.5}"
 
 echo "==> javac"
 find "$HERE/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
