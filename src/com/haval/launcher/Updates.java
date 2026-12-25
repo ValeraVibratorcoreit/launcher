@@ -230,8 +230,14 @@ final class Updates {
         int id = -1;
         try {
             download(release, file);
+            // V35 (Android 9) collects archive certificates only with GET_SIGNATURES.
+            // Still compare the current signers through SigningInfo on every version.
+            int archiveFlags = PackageManager.GET_SIGNING_CERTIFICATES;
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+                archiveFlags |= PackageManager.GET_SIGNATURES;
+            }
             PackageInfo incoming = app.getPackageManager().getPackageArchiveInfo(
-                    file.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+                    file.getPath(), archiveFlags);
             if (incoming == null || incoming.signingInfo == null || installed.signingInfo == null
                     || !app.getPackageName().equals(incoming.packageName)
                     || release.code != incoming.getLongVersionCode()
