@@ -68,8 +68,9 @@ final class RadioAudio {
     private static String recordingReason(List<AudioRecordingConfiguration> list) {
         for (AudioRecordingConfiguration config : list) {
             int source = config.getClientAudioSource();
-            if (source == MediaRecorder.AudioSource.VOICE_RECOGNITION
-                    || source == MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            // A head unit can keep voice recognition active while idle.
+            // Focus and assistant playback still pause the radio during a real interruption.
+            if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION
                     || source == MediaRecorder.AudioSource.VOICE_CALL) return "source=" + source;
         }
         return "";
