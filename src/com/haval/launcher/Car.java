@@ -87,7 +87,7 @@ public final class Car {
         overlay = new IslandOverlay(app);
         hub = new CarHub(app);
         car = new CarRepository(hub);
-        radio = new RadioController(hub);
+        radio = new RadioController(hub, app);
         seats = new SeatHeatController(hub);
         autoHeat = new AutoHeat(app, this);
         alerts = new AlertMonitor(this);

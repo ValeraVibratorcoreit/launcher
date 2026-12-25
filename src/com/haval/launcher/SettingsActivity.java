@@ -746,6 +746,8 @@ public final class SettingsActivity extends Activity {
     private View themesCard() {
         LinearLayout card = card();
         card.addView(Ui.label(this, 22, palette.ink, true, "Темы"));
+        card.addView(Ui.label(this, 14, palette.muted, false,
+                "Авто следует режиму экрана ГУ. Без сигнала ГУ светлая тема действует с 07:00 до 19:00 по часам автомобиля."));
         card.addView(Ui.gap(this, Ui.dp(this, 10)));
 
         LinearLayout rowA = Ui.row(this);

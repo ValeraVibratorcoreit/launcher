@@ -161,6 +161,11 @@ public final class HomeActivity extends Activity
         @Override
         public void run() {
             updateClock();
+            if (ThemeStore.AUTO.equals(themeStore.selectedId())
+                    && !themeStore.resolve(car.car.state()).id.equals(palette.id)) {
+                recreate();
+                return;
+            }
             evaluateParking();
             clock.postDelayed(this, 10_000L);
         }
@@ -356,6 +361,8 @@ public final class HomeActivity extends Activity
 
     private void applyPalette() {
         palette = themeStore.resolve(car.car.state());
+        EventJournal.record("тема", themeStore.selectedId() + " → " + palette.id
+                + ", сигнал ГУ=" + (car.car.state().nightModeKnown ? car.car.state().nightMode : "нет"));
         bg = palette.bg;
         cardColor = palette.card;
         soft = palette.soft;
@@ -1169,7 +1176,7 @@ public final class HomeActivity extends Activity
         next.setOnClickListener(v -> car.radio.seekUp());
         radioPlayBtn.setOnClickListener(v -> {
             car.radio.playPause();
-            renderRadioPlay(car.radio.info().playing);
+            renderRadioPlay(car.radio.playRequested());
         });
         controls.addView(previous, new LinearLayout.LayoutParams(dp(72), dp(58)));
         controls.addView(spacerH(dp(20)));
@@ -1179,7 +1186,7 @@ public final class HomeActivity extends Activity
         LinearLayout.LayoutParams controlsParams = Ui.matchW(dp(58));
         controlsParams.topMargin = dp(12);
         pane.addView(controls, controlsParams);
-        renderRadioPlay(car.radio.info().playing);
+        renderRadioPlay(car.radio.playRequested());
         return pane;
     }
 
@@ -2049,7 +2056,7 @@ public final class HomeActivity extends Activity
         runOnUiThread(() -> guarded("onRadio", () -> {
             String name = info.nameOf(info.freqKhz);
             radioNameView.setText(name.isEmpty() ? "Радио" : name);
-            renderRadioPlay(info.playing);
+            renderRadioPlay(car.radio.playRequested());
             radioWaveView.setText(info.waveLabel());
             radioBandView.setText(info.band == RadioController.BAND_AM ? "AM → FM" : "FM → AM");
             radioScale.setStation(info.band, info.freqKhz, info.presets());

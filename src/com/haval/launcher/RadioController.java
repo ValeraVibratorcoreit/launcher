@@ -90,7 +90,7 @@ public final class RadioController implements GwmAdapter.TopicListener {
         public volatile int freqKhz = -1;
         public volatile String ps = "";
         public volatile String rt = "";
-        public volatile boolean playing = true;
+        public volatile boolean playing;
         public volatile boolean present = false;
         // [preset/valid][fm/am]; RDS lists win over legacy ones when both exist.
         @SuppressWarnings("unchecked")
@@ -148,8 +148,17 @@ public final class RadioController implements GwmAdapter.TopicListener {
             new android.os.Handler(android.os.Looper.getMainLooper());
     private volatile long lastUserActionMs;
 
-    RadioController(CarHub hub) {
+    private final RadioAudio audio;
+    private boolean starting;
+    private boolean resume;
+    private boolean returning;
+    private final Runnable monitor = this::syncAudio;
+    private final Runnable wake = this::kickAudio;
+    private final Runnable play = this::finishPlay;
+
+    RadioController(CarHub hub, android.content.Context app) {
         this.hub = hub;
+        audio = new RadioAudio(app, main, this);
         hub.addTopics(TOPICS);
         hub.addListener(this);
     }
@@ -180,6 +189,16 @@ public final class RadioController implements GwmAdapter.TopicListener {
 
     @Override
     public void onTopic(String id, String value) {
+        if (IgnitionMonitor.POWER_MODE.equals(id) && Parsing.firstFloat(value, -1) == 0f) {
+            main.post(() -> {
+                if (resume || starting) {
+                    cancelStart();
+                    resume = false;
+                    syncAudio();
+                    fire();
+                }
+            });
+        }
         if (!TOPICS.contains(id)) {
             return;
         }
@@ -197,7 +216,15 @@ public final class RadioController implements GwmAdapter.TopicListener {
         } else if (RDS_CUR.equals(id)) {
             applyRds(value);
         } else if (PLAY_STATE.equals(id)) {
-            info.playing = Parsing.firstFloat(value, 1f) >= 1f;
+            float state = Parsing.firstFloat(value, Float.NaN);
+            if (state == 0f || state == 1f) {
+                main.post(() -> {
+                    info.playing = state == 1f;
+                    syncAudio();
+                    fire();
+                });
+            }
+            return;
         } else {
             boolean[] k = kind(id);
             if (k != null) {
@@ -299,20 +326,69 @@ public final class RadioController implements GwmAdapter.TopicListener {
 
     // ---- verbs (write through the V35 override path) -----------------------
 
+    private void cancelStart() {
+        main.removeCallbacks(wake);
+        main.removeCallbacks(play);
+        starting = returning = false;
+    }
+
+    private boolean pause() {
+        if (!hub.set(PLAY_ACTION, String.valueOf(ACTION_PAUSE))) {
+            EventJournal.record("радио", "ГУ не приняло паузу");
+            return false;
+        }
+        info.playing = false;
+        return true;
+    }
+
+    void stopForFocusLoss() {
+        cancelStart();
+        resume = false;
+        if (info.playing) pause();
+        fire();
+        EventJournal.record("радио", "Смена источника, автовозврат отменён");
+    }
+
+    // Only the main thread touches pending commands. Android 9 has no
+    // mode-change listener, so sample call mode while the tuner is active.
+    void syncAudio() {
+        main.removeCallbacks(monitor);
+        if (!info.playing && !starting && !resume) {
+            audio.release();
+            return;
+        }
+        if (audio.check()) {
+            if (starting) resume = true;
+            cancelStart();
+            if (info.playing && pause()) {
+                resume = true;
+                fire();
+            }
+        } else if (resume && !returning) {
+            // Bridge gaps between ringing, conversation, recognition and TTS.
+            returning = starting = true;
+            main.postDelayed(wake, 700);
+        }
+        main.postDelayed(monitor, 350);
+    }
+
     public boolean playPause() {
-        boolean nowPlaying = !info.playing;
-        if (nowPlaying) {
-            // A bare PLAY leaves the tuner silent on this firmware; audio only
-            // wakes on a pause→play toggle, as the stock app does by hand.
-            kickAudio();
-            info.playing = true;
-            return true;
+        if (info.playing || starting || resume) {
+            cancelStart();
+            resume = false;
+            boolean ok = !info.playing || pause();
+            syncAudio();
+            fire();
+            return ok;
         }
-        boolean ok = hub.set(PLAY_ACTION, String.valueOf(ACTION_PAUSE));
-        if (ok) {
-            info.playing = false;
-        }
-        return ok;
+        if (!audio.request()) return false;
+        kickAudio();
+        fire();
+        return true;
+    }
+
+    boolean playRequested() {
+        return info.playing || starting || resume;
     }
 
     public boolean seekUp() {
@@ -324,10 +400,11 @@ public final class RadioController implements GwmAdapter.TopicListener {
     }
 
     private boolean seek(int action) {
+        if (!audio.request()) return false;
         lastUserActionMs = System.currentTimeMillis();
         clearStation();
         boolean ok = hub.set(PLAY_ACTION, String.valueOf(action));
-        resumeAfterSeek();
+        if (ok) resumeAfterSeek(); else syncAudio();
         return ok;
     }
 
@@ -343,20 +420,42 @@ public final class RadioController implements GwmAdapter.TopicListener {
 
     /** After a seek the new frequency is tuned but silent; wake the audio. */
     private void resumeAfterSeek() {
-        main.postDelayed(this::kickAudio, 350);
+        cancelStart();
+        starting = true;
+        resume = false;
+        main.postDelayed(wake, 350);
+        syncAudio();
+        fire();
     }
 
     /** Pause then play, spaced out: the only sequence that routes radio audio here. */
     private void kickAudio() {
+        cancelStart();
+        starting = true;
+        if (audio.check()) {
+            syncAudio();
+            return;
+        }
+        resume = false;
         hub.set(PLAY_ACTION, String.valueOf(ACTION_PAUSE));
-        main.postDelayed(() -> {
-            hub.set(PLAY_ACTION, String.valueOf(ACTION_PLAY));
-            info.playing = true;
-            fire();
-        }, 300);
+        main.postDelayed(play, 300);
+        syncAudio();
+    }
+
+    private void finishPlay() {
+        if (audio.check()) {
+            syncAudio();
+            return;
+        }
+        starting = false;
+        info.playing = hub.set(PLAY_ACTION, String.valueOf(ACTION_PLAY));
+        if (!info.playing) EventJournal.record("радио", "ГУ не приняло включение");
+        syncAudio();
+        fire();
     }
 
     public boolean toggleBand() {
+        if (audio.check()) return false;
         lastUserActionMs = System.currentTimeMillis();
         clearStation();
         int action = info.band == BAND_AM ? ACTION_BAND_FM : ACTION_BAND_AM;
@@ -365,13 +464,14 @@ public final class RadioController implements GwmAdapter.TopicListener {
 
     /** Tunes straight to a frequency, then wakes the audio like a seek. */
     public boolean tune(int freqKhz) {
+        if (!audio.request()) return false;
         lastUserActionMs = System.currentTimeMillis();
         clearStation();
         boolean ok = hub.set(CUR_CHANNEL, "[" + freqKhz + "," + info.band + ",0,0]");
         if (ok) {
             info.freqKhz = freqKhz;
         }
-        resumeAfterSeek();
+        if (ok) resumeAfterSeek(); else syncAudio();
         return ok;
     }
 

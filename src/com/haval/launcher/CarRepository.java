@@ -45,7 +45,7 @@ public final class CarRepository implements GwmAdapter.TopicListener {
     public static final String WASHER_LEVEL_BODY = "car.body.washer_fluid_level";
     public static final String WASHER_STATUS = "car.basic.washer_fluid_status";
     public static final String SPEED = "car.basic.vehicle_speed";
-    public static final String DAYNIGHT = "car.light_setting.vehicle.backlight.daynight.state";
+    public static final String DAYNIGHT = "car.light_setting.vehicle_backlight.daynight.state";
 
     public static final List<String> TOPICS = Arrays.asList(
             DOOR_STATUS, DOOR_LOCK_STATUS, SEAT_BELT,
@@ -165,8 +165,9 @@ public final class CarRepository implements GwmAdapter.TopicListener {
             // Mark as known only for a real value: an unsupported topic must not
             // pin the theme (and the parking screen) to a permanent "day".
             float flag = Parsing.firstFloat(value, Float.NaN);
-            if (Parsing.isFinite(flag)) {
-                state.nightMode = flag >= 1f;
+            if (flag == 0f || flag == 1f) {
+                state.nightMode = flag == 1f;
+                EventJournal.record("тема", "ГУ daynight=" + flag);
                 state.nightModeKnown = true;
             }
         }
